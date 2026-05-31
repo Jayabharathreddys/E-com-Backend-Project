@@ -170,10 +170,11 @@ const resetPasswordController = async function (req, res) {
             if (otp && user.token == otp) {
                 let currentTime = Date.now();
                 if (currentTime < user.otpExpiry) {
-                    user.confirmPassword = confirmPasword;
-                    user.password = password;
-                    delete user.token;
-                    delete user.otpExpiry
+                    // FIX: encrypt before saving — login uses decrypt() to compare
+                    user.password        = encrypt(password);
+                    user.confirmPassword = encrypt(confirmPasword || password);
+                    user.token    = undefined;
+                    user.otpExpiry = undefined;
                     await user.save();
                     res.status(200).json({
                         "status": "success",
