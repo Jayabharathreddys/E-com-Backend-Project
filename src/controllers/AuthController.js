@@ -81,7 +81,9 @@ const loginController = async(req, res) => {
                 res.cookie("JWT", token, { maxAge: 90000000, httpOnly: true, path: "/", sameSite: "none", secure: true });
                 res.status(200).json({
                     status: "success",
-                    message: "user logged In"
+                    message: "user logged In",
+                    token: token,
+                    user: { name: user.name, email: user.email, id: user._id }
                 })
             } else {
                 console.log("err", err)
@@ -205,24 +207,22 @@ const resetPasswordController = async function (req, res) {
 
 const protectRouteMiddleWare = async function (req, res, next) {
     try {
+        // Accept token from cookie OR Authorization: Bearer <token> header
         let jwttoken = req.cookies.JWT;
-        console.log(jwttoken);
+        const authHeader = req.headers['authorization'];
+        if (!jwttoken && authHeader && authHeader.startsWith('Bearer ')) {
+            jwttoken = authHeader.slice(7);
+        }
+        if (!jwttoken) {
+            return res.status(401).json({ status: "failure", message: "jwt must be provided" });
+        }
         let decryptedToken = await promisifiedJWTVerify(jwttoken, SECRET_KEY);
-
         if (decryptedToken) {
-            let userId = decryptedToken.id;
-            console.log(userId)
-            // adding the userId to the req object
-            req.userId = userId;
-            console.log("authenticated");
+            req.userId = decryptedToken.id;
             next();
         }
     } catch (err) {
-        res.status(500).json({
-            message: err.message,
-            status: "failure"
-        })
-
+        res.status(401).json({ message: err.message, status: "failure" });
     }
 }
 const isAdminMiddleWare = async function (req, res, next) {
