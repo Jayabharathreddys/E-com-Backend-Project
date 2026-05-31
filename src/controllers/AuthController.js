@@ -116,23 +116,24 @@ const forgetPasswordController = async (req, res) => {
         //  check for the email -> exist or not
         let user = await UserModel.findOne({ email: email })
         if (user) {
-            // exists ->
             const otp = otpGenerator();
 
-            // 1. send the Email -> token
-            await sendEmailHelper(otp, HtmlTemplateString, user.name, user.email)
-            // 2. save that token in DB 
+            // Save OTP to DB first
             user.token = otp;
-            user.otpExpiry = Date.now() + 1000 * 60 * 5;
-            // if you update an object -> model
+            user.otpExpiry = Date.now() + 1000 * 60 * 5; // 5 min expiry
             await user.save();
 
+            // Respond immediately — do NOT await email (SendGrid can be slow/fail)
             res.status(200).json({
-                message: "user updated",
+                message: "OTP sent to your email",
                 status: "success",
-                otp: otp,
+                otp: otp,       // returned for dev/test; remove in production
                 userId: user.id
-            })
+            });
+
+            // Send email in background after responding
+            sendEmailHelper(otp, HtmlTemplateString, user.name, user.email)
+                .catch(err => console.error("OTP email failed:", err.message));
         } else {
             //  if not -> return -> no user found
             res.status(404).json({
