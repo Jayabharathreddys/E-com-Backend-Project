@@ -5,7 +5,7 @@ Express.js + MongoDB REST API powering the JBE Commerce e-commerce platform.
 | | |
 |---|---|
 | **Live API URL** | https://ecom-backend-3sh8.onrender.com |
-| **Frontend URL** | https://jbe-commerceapp.netlify.app |
+| **Frontend URL** | https://e-com-frontend-project-eta.vercel.app |
 | **Repo** | https://github.com/Jayabharathreddys/E-com-Backend-Project |
 | **DB** | MongoDB Atlas |
 
@@ -87,7 +87,7 @@ npm test
 | `RAZORPAY_KEY_SECRET` | Yes | Razorpay secret key (used for HMAC verify) |
 | `ALLOWED_ORIGIN` | Yes | Frontend URL for CORS — **no trailing slash** |
 
-> `ALLOWED_ORIGIN` must exactly match the browser origin (e.g. `https://jbe-commerceapp.netlify.app`).
+> `ALLOWED_ORIGIN` must exactly match the browser origin (e.g. `https://e-com-frontend-project-eta.vercel.app`).
 
 ---
 
