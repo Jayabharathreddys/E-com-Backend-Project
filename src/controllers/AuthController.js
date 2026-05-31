@@ -3,6 +3,7 @@ const express = require('express');
 const UserModel = require("../models/UserModel");
 const jwt = require("jsonwebtoken");
 const bcrypt = require('bcrypt');
+const { decrypt } = require('../utils/encryptionUtil'); // needed for AES→bcrypt migration
 const promisify = require("util").promisify;
 const promisifiedJWTSign = promisify(jwt.sign);
 const promisifiedJWTVerify = promisify(jwt.verify);
@@ -65,6 +66,10 @@ const signupController = async (req, res) => {
 };
 
 // ── Login ─────────────────────────────────────────────────────────────────────
+// Helper: detect whether a stored password is an old AES hex string or a bcrypt hash.
+// bcrypt hashes always start with "$2b$" or "$2a$"; AES output is a plain hex string.
+const isBcryptHash = (str) => typeof str === 'string' && str.startsWith('$2');
+
 const loginController = async (req, res) => {
     try {
         let { email, password } = req.body;
@@ -74,8 +79,27 @@ const loginController = async (req, res) => {
             return res.status(404).json({ status: "failure", message: "user not found with creds" });
         }
 
-        // Fix #2: compare with bcrypt
-        const areEqual = await bcrypt.compare(password, user.password);
+        let areEqual = false;
+
+        if (isBcryptHash(user.password)) {
+            // New bcrypt path
+            areEqual = await bcrypt.compare(password, user.password);
+        } else {
+            // Legacy AES path — transparently migrate on successful login
+            try {
+                const decrypted = decrypt(user.password);
+                areEqual = password === decrypted;
+                if (areEqual) {
+                    // Re-hash with bcrypt and save so this user is fully migrated
+                    user.password = await bcrypt.hash(password, BCRYPT_ROUNDS);
+                    await user.save();
+                }
+            } catch (_) {
+                // decrypt failed (wrong SECRET_KEY or corrupted) — treat as wrong password
+                areEqual = false;
+            }
+        }
+
         if (!areEqual) {
             // Fix #8: removed `console.log("err", err)` — err was not in scope here
             return res.status(404).json({ status: "failure", message: "email or password is incorrect" });
