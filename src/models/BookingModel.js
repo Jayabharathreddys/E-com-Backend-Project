@@ -25,7 +25,7 @@ const bookingSchemaRules = {
         type: String,
         required: true,
         default: 'pending',
-        enum: ['pending', "failed", 'success']
+        enum: ['pending', 'failed', 'success', 'confirmed']
     },
 
     user:{
@@ -45,6 +45,16 @@ const bookingSchemaRules = {
 
     orderId: {
         type: String
+    },
+    payment_order_id: {
+        type: String
+    },
+    payment_id: {
+        type: String
+    },
+    quantity: {
+        type: Number,
+        default: 1
     }
 };
 
