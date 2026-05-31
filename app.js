@@ -1,71 +1,80 @@
-
 const express = require("express");
 const dotenv = require("dotenv");
 const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
+const cors = require("cors");
+const helmet = require("helmet");   // Fix #18: security headers
 const xss = require("xss");
-const cors = require('cors');
 
-// including env variables
 dotenv.config();
 
 const corsConfig = {
     origin: process.env.ALLOWED_ORIGIN || "http://localhost:5173",
     credentials: true,
-}
-const { PORT, DB_PASSWORD, DB_USER, DB_CLUSTER } = process.env;
-/**********************connection to our DB********************************/
-const dbURL = `mongodb+srv://${DB_USER}:${DB_PASSWORD}@${DB_CLUSTER || "cluster0.jdq8n60.mongodb.net"}/?retryWrites=true&w=majority`;
-// once 
-mongoose.connect(dbURL)
-    .then(function (connection) {
-        console.log("connected to db");
-    }).catch(err => console.log(err))
+};
 
-// with this your creating simple app -> api
+const { PORT, DB_PASSWORD, DB_USER, DB_CLUSTER } = process.env;
+
+const dbURL = `mongodb+srv://${DB_USER}:${DB_PASSWORD}@${DB_CLUSTER || "cluster0.jdq8n60.mongodb.net"}/?retryWrites=true&w=majority`;
+
+mongoose.connect(dbURL)
+    .then(() => console.log("connected to db"))
+    .catch(err => console.error("DB connection error:", err));
+
 const app = express();
-const UserRouter = require("./src/routers/UserRouter");
-const ProductRouter = require("./src/routers/ProductRouter");
-const AuthRouter = require("./src/routers/AuthRouter");
-const BookingRouter = require("./src/routers/BookingRouter");
-const ReviewRouter = require("./src/routers/ReviewRouter");
+
+// ── Security middleware ───────────────────────────────────────────────────────
+
+// Fix #18: helmet sets secure HTTP response headers
+app.use(helmet());
+
 app.use(cors(corsConfig));
-app.options('*', cors(corsConfig));
+app.options("*", cors(corsConfig));
+
 app.use(express.json());
 app.use(cookieParser());
 
-app.get('/route', (req, res)=>{
-
-    // input = '<script>const x=10;</script>'
-
-    const userInput = req.query.input;
-    const sanitisedData = xss(userInput);
-    res.send(sanitisedData);
-
-})
-
-app.use("/api/user", UserRouter);
-app.use("/api/product", ProductRouter);
-app.use("/api/auth", AuthRouter);
-app.use("/api/booking", BookingRouter);
-app.use("/api/review", ReviewRouter);
-
-
-/******************handler functions ***************/
-// 404 route not found
-app.use(function cb(req, res) {
-    // console.log("");
-    // response 
-    res.status(404).json({
-        status: "failure",
-        message: " route not found"
-    })
+// Fix #19: XSS sanitization applied globally to all string fields in request body.
+// Recursively sanitizes every string value so no controller has to do it individually.
+app.use((req, _res, next) => {
+    if (req.body && typeof req.body === "object") {
+        const sanitize = (obj) => {
+            for (const key of Object.keys(obj)) {
+                if (typeof obj[key] === "string") {
+                    obj[key] = xss(obj[key]);
+                } else if (obj[key] && typeof obj[key] === "object") {
+                    sanitize(obj[key]);
+                }
+            }
+        };
+        sanitize(req.body);
+    }
+    next();
 });
-// server -> run on a port
+
+// Fix #17: Removed /route debug/test endpoint that exposed XSS sanitization
+// behaviour and served no production purpose.
+
+// ── Routers ───────────────────────────────────────────────────────────────────
+const UserRouter    = require("./src/routers/UserRouter");
+const ProductRouter = require("./src/routers/ProductRouter");
+const AuthRouter    = require("./src/routers/AuthRouter");
+const BookingRouter = require("./src/routers/BookingRouter");
+const ReviewRouter  = require("./src/routers/ReviewRouter");
+
+app.use("/api/user",    UserRouter);
+app.use("/api/product", ProductRouter);
+app.use("/api/auth",    AuthRouter);
+app.use("/api/booking", BookingRouter);
+app.use("/api/review",  ReviewRouter);
+
+// ── 404 catch-all ─────────────────────────────────────────────────────────────
+app.use(function (req, res) {
+    res.status(404).json({ status: "failure", message: "route not found" });
+});
+
 if (require.main === module) {
-    app.listen(PORT, function () {
-        console.log(` server is listening to port ${PORT}`);
-    });
+    app.listen(PORT, () => console.log(`server is listening to port ${PORT}`));
 }
 
 module.exports = app;

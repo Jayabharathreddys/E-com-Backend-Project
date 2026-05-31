@@ -27,7 +27,6 @@ const TEST_USER = {
 };
 
 beforeAll(async () => {
-    // Sign up then log in to get auth cookie
     await request(app).post("/api/auth/signup").send(TEST_USER);
     const loginRes = await request(app).post("/api/auth/login").send({
         email:    TEST_USER.email,
@@ -43,7 +42,7 @@ describe("POST /api/booking/:productId", () => {
         const res = await request(app)
             .post("/api/booking/64f1a2b3c4d5e6f7a8b9c0d1")
             .send({ priceAtThatTime: 100, quantity: 1 });
-        expect(res.status).toBe(401); // middleware now returns 401 (not 500) on missing token
+        expect(res.status).toBe(401);
     });
 
     it("returns 400 when priceAtThatTime is missing", async () => {
@@ -111,15 +110,39 @@ describe("POST /api/booking/verify", () => {
             });
         expect(res.status).toBe(401);
     });
+
+    it("accepts bookingIds array (multi-item checkout from frontend)", async () => {
+        if (!authCookie) return;
+        // An invalid signature returns 403 — proves the bookingIds array field is accepted
+        const res = await request(app)
+            .post("/api/booking/verify")
+            .set("Cookie", authCookie)
+            .send({
+                razorpay_order_id:   "order_multi",
+                razorpay_payment_id: "pay_multi",
+                razorpay_signature:  "badsig",
+                bookingIds:          ["64f1a2b3c4d5e6f7a8b9c0d1", "64f1a2b3c4d5e6f7a8b9c0d2"],
+            });
+        // 403 = sig check ran (field was accepted), not 400/500
+        expect(res.status).toBe(403);
+    });
 });
 
 // ── GET /api/booking ─────────────────────────────────────────────────────────
 describe("GET /api/booking", () => {
-    it("returns 200 with bookings array", async () => {
+    // Fix #5: GET /booking is now admin-only — anonymous access must return 401
+    it("returns 401 for unauthenticated request (security fix)", async () => {
         const res = await request(app).get("/api/booking");
-        expect(res.status).toBe(200);
-        expect(res.body.status).toBe("success");
-        expect(Array.isArray(res.body.data.allBookings)).toBe(true);
+        expect(res.status).toBe(401);
+    });
+
+    it("returns 401 for non-admin authenticated user", async () => {
+        if (!authCookie) return;
+        // TEST_USER has role 'user', not 'admin'
+        const res = await request(app)
+            .get("/api/booking")
+            .set("Cookie", authCookie);
+        expect(res.status).toBe(401);
     });
 });
 
@@ -132,7 +155,7 @@ describe("sendEmailHelper mock", () => {
         ).resolves.not.toThrow();
     });
 
-    it("is called with correct args shape (string subject, html, text)", async () => {
+    it("is called with correct args shape", async () => {
         sendEmailHelper.mockClear();
         await sendEmailHelper(null, "<p>Hi</p>", "Bob", "bob@test.com", "Subject", "Text");
         expect(sendEmailHelper).toHaveBeenCalledWith(

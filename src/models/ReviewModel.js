@@ -1,47 +1,33 @@
-const mongoose = require('mongoose');
+const mongoose = require("mongoose");
 
 const reviewSchemaRules = {
-
-    /**
-        review
-        rating
-        createAt
-        user
-        product
-      
-     */
-
-     review: {
+    review: {
         type: String,
-        required: true
-     },
-
-     rating: {
+        required: true,
+    },
+    rating: {
         type: Number,
         min: 1,
         max: 5,
-        required: true
-     },
-     createdAt: {
-        type: Date,
-        default: Date.now(),
-
-     },
-     user:{
-        type: [mongoose.Schema.ObjectId],
         required: true,
-        ref: "UserModel"
     },
-
+    // Fix #12: was [mongoose.Schema.ObjectId] (array type) — a review belongs
+    // to exactly ONE user and ONE product, so use a single ObjectId ref.
+    user: {
+        type: mongoose.Schema.ObjectId,
+        required: true,
+        ref: "UserModel",
+    },
     product: {
-        type: [mongoose.Schema.ObjectId],
+        type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "ProductModel"
+        ref: "ProductModel",
     },
-}
+};
 
-const reviewSchema = new mongoose.Schema(reviewSchemaRules);
+// Fix #11: timestamps:true replaces the buggy `default: Date.now()` that was
+// evaluated once at module load time (giving all docs the same timestamp).
+const reviewSchema = new mongoose.Schema(reviewSchemaRules, { timestamps: true });
 
-const reviewModel = new mongoose.model('ReviewModel', reviewSchema);
-
+const reviewModel = mongoose.model("ReviewModel", reviewSchema);
 module.exports = reviewModel;

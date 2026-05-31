@@ -1,9 +1,9 @@
 const express = require("express");
 const BookingRouter = express.Router();
-const shortid = require("shortid");
+// Fix #20: shortid is deprecated — use built-in crypto.randomUUID() instead
 const crypto = require("crypto");
 const BookingModel = require("../models/BookingModel");
-const { protectRouteMiddleWare } = require("../controllers/AuthController");
+const { protectRouteMiddleWare, isAdminMiddleWare } = require("../controllers/AuthController");
 const Razorpay = require("razorpay");
 const UserModel = require("../models/UserModel");
 const sendEmailHelper = require("../utils/dynamicMailSender");
@@ -23,7 +23,7 @@ const orderHtmlTemplate = fs.existsSync(orderTemplatePath)
 
 /* ── POST /api/booking/:productId ─────────────────────────────────────────── */
 const initialBookingController = async (req, res) => {
-    const userId    = req.userId;
+    const userId = req.userId;
     const { productId } = req.params;
     const { priceAtThatTime, quantity = 1 } = req.body;
 
@@ -37,7 +37,7 @@ const initialBookingController = async (req, res) => {
             product:         productId,
             priceAtThatTime: priceAtThatTime,
             quantity:        quantity,
-            status:          "pending"
+            status:          "pending",
         });
 
         const userObject = await UserModel.findById(userId);
@@ -50,7 +50,8 @@ const initialBookingController = async (req, res) => {
         const options = {
             amount:          amountInPaise,
             currency:        "INR",
-            receipt:         shortid.generate(),
+            // Fix #20: crypto.randomUUID() replaces deprecated shortid.generate()
+            receipt:         crypto.randomUUID(),
             payment_capture: 1,
         };
 
@@ -59,11 +60,11 @@ const initialBookingController = async (req, res) => {
         await bookingObject.save();
 
         res.status(200).json({
-            status:   "success",
-            message:  "Order placed successfully",
-            id:       orderObject.id,
-            currency: orderObject.currency,
-            amount:   orderObject.amount,
+            status:    "success",
+            message:   "Order placed successfully",
+            id:        orderObject.id,
+            currency:  orderObject.currency,
+            amount:    orderObject.amount,
             bookingId: bookingObject._id,
         });
     } catch (err) {
@@ -74,7 +75,9 @@ const initialBookingController = async (req, res) => {
 /* ── GET /api/booking ─────────────────────────────────────────────────────── */
 const getAllBookings = async (req, res) => {
     try {
-        const allBookings = await BookingModel.find().populate("user", "name email").populate("product", "name price");
+        const allBookings = await BookingModel.find()
+            .populate("user", "name email")
+            .populate("product", "name price");
         res.status(200).json({ status: "success", message: "All bookings fetched", data: { allBookings } });
     } catch (err) {
         res.status(500).json({ status: "failure", message: err.message });
@@ -84,51 +87,69 @@ const getAllBookings = async (req, res) => {
 /* ── POST /api/booking/verify ─────────────────────────────────────────────── */
 const verifyPaymentController = async (req, res) => {
     try {
-        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, bookingId } = req.body;
+        const {
+            razorpay_order_id,
+            razorpay_payment_id,
+            razorpay_signature,
+            bookingId,    // single booking (legacy)
+            bookingIds,   // array of bookings (multi-item checkout from frontend)
+        } = req.body;
 
         if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
             return res.status(400).json({ status: "failure", message: "Missing payment fields" });
         }
 
         // Verify HMAC signature
-        const body      = razorpay_order_id + "|" + razorpay_payment_id;
-        const expected  = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || "")
-                                .update(body).digest("hex");
+        const body     = razorpay_order_id + "|" + razorpay_payment_id;
+        const expected = crypto
+            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || "")
+            .update(body)
+            .digest("hex");
 
         if (expected !== razorpay_signature) {
             return res.status(403).json({ status: "failure", message: "Invalid payment signature" });
         }
 
-        // Mark booking as confirmed
-        const booking = bookingId ? await BookingModel.findById(bookingId) : null;
-        if (booking) {
-            booking.status = "confirmed";
-            booking.payment_id = razorpay_payment_id;
-            await booking.save();
+        // Support both single bookingId and bookingIds array (multi-item checkout)
+        const ids = bookingIds && bookingIds.length > 0
+            ? bookingIds
+            : bookingId ? [bookingId] : [];
+
+        // Mark all bookings as confirmed
+        if (ids.length > 0) {
+            await BookingModel.updateMany(
+                { _id: { $in: ids } },
+                { $set: { status: "confirmed", payment_id: razorpay_payment_id } }
+            );
         }
 
         // Respond immediately — don't make client wait for email
         res.status(200).json({ status: "success", message: "Payment verified successfully" });
 
-        // Send email in background (fire-and-forget after response is sent)
-        UserModel.findById(req.userId).then(user => {
-            if (!user || !user.email) return;
-            const amountRs = booking ? (booking.priceAtThatTime * (booking.quantity || 1)).toFixed(2) : "N/A";
-            const html = orderHtmlTemplate
-                .replace("#{USER_NAME}", user.name || "Customer")
-                .replace("#{AMOUNT}",    amountRs)
-                .replace("#{ORDER_ID}",  razorpay_order_id)
-                .replace("#{PAYMENT_ID}", razorpay_payment_id);
-            const text = `Hi ${user.name}, your payment of Rs. ${amountRs} is confirmed. Order: ${razorpay_order_id}`;
-            return sendEmailHelper(null, html, user.name, user.email, "Order Confirmation - JBE Commerce", text);
-        }).catch(err => console.error("Email send failed:", err.message));
+        // Send confirmation email in background (fire-and-forget)
+        if (ids.length > 0) {
+            BookingModel.findById(ids[0]).then(async booking => {
+                const user = await UserModel.findById(req.userId);
+                if (!user || !user.email || !booking) return;
+                const amountRs = (booking.priceAtThatTime * (booking.quantity || 1)).toFixed(2);
+                const html = orderHtmlTemplate
+                    .replace("#{USER_NAME}",  user.name || "Customer")
+                    .replace("#{AMOUNT}",     amountRs)
+                    .replace("#{ORDER_ID}",   razorpay_order_id)
+                    .replace("#{PAYMENT_ID}", razorpay_payment_id);
+                const text = `Hi ${user.name}, your payment of Rs. ${amountRs} is confirmed. Order: ${razorpay_order_id}`;
+                return sendEmailHelper(null, html, user.name, user.email, "Order Confirmation - JBE Commerce", text);
+            }).catch(err => console.error("Email send failed:", err.message));
+        }
     } catch (err) {
         res.status(500).json({ status: "failure", message: err.message });
     }
 };
 
+// /verify must be declared before /:productId to avoid route conflict
 BookingRouter.post("/verify",     protectRouteMiddleWare, verifyPaymentController);
 BookingRouter.post("/:productId", protectRouteMiddleWare, initialBookingController);
-BookingRouter.get("/",            getAllBookings);
+// Fix #5: GET /api/booking is admin-only
+BookingRouter.get("/",            protectRouteMiddleWare, isAdminMiddleWare, getAllBookings);
 
 module.exports = BookingRouter;

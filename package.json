@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@sendgrid/mail": "^8.1.0",
+    "bcrypt": "^5.1.1",
+    "helmet": "^7.1.0",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",
@@ -22,7 +24,6 @@
     "nodemailer": "^6.9.8",
     "otp-generator": "^4.0.1",
     "razorpay": "^2.9.2",
-    "shortid": "^2.2.17",
     "xss": "^1.0.15"
   },
   "devDependencies": {
