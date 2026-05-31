@@ -138,6 +138,32 @@ describe("POST /api/auth/login", () => {
         expect(diffSeconds).toBeLessThanOrEqual(sevenDaysMs + 60);
     });
 
+    // Migration: users with legacy AES passwords can still log in (migrated to bcrypt on success)
+    it("accepts login for AES-encrypted legacy user and migrates to bcrypt", async () => {
+        const { encrypt } = require("../src/utils/encryptionUtil");
+        const UserModel   = require("../src/models/UserModel");
+        const legacyEmail = `legacy_${Date.now()}@test.com`;
+        const plainPwd    = "LegacyPass1";
+
+        // Insert a user with the old AES-encrypted password directly into DB
+        await UserModel.create({
+            name:     "Legacy User",
+            email:    legacyEmail,
+            password: encrypt(plainPwd),  // old AES format
+        });
+
+        const res = await request(app)
+            .post("/api/auth/login")
+            .send({ email: legacyEmail, password: plainPwd });
+
+        expect(res.status).toBe(200);
+        expect(res.body.status).toBe("success");
+
+        // After login, password in DB should now be bcrypt
+        const migrated = await UserModel.findOne({ email: legacyEmail });
+        expect(migrated.password.startsWith("$2")).toBe(true);
+    });
+
     // Fix #8: wrong password should return 404, not crash (was referencing `err` out of scope)
     it("returns 404 for wrong password without crashing", async () => {
         const email = `wrongpwd_${Date.now()}@test.com`;
