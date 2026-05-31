@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-// ecommerce -> Amazon 
+
 const userSchemaRules = {
     name: {
         type: String,
@@ -15,39 +15,30 @@ const userSchemaRules = {
         required: true,
         minlength: 8,
     },
-    confirmPassword: {
-        type: String,
-        required: true,
-        minlength: 8,
-        // validate property 
-        // validate: function () { // just remove when you hashing algorithm and as both the password becomes different using hashing
-        //     return this.password == this.confirmPassword
-        // }
-    },
-    createdAt: {
-        type: Date,
-        default: Date.now()
-    },
-    /****
-    *  token -> forget and reset 
-    * **/
+    // Fix #16: confirmPassword must NOT be stored in the database.
+    // It is a client-side validation field only. Removed from schema.
+
+    // Fix #11: Date.now() was called once at module load time (all docs got
+    // the same timestamp). Using { timestamps: true } instead — Mongoose
+    // automatically adds createdAt and updatedAt, called per-document.
     token: {
-        type: String
+        type: String,
     },
     otpExpiry: {
-        type: Date
+        type: Date,
     },
     role: {
         type: String,
-        default: "user"
+        default: "user",
     },
     bookings: {
         type: [mongoose.Schema.ObjectId],
-        ref: 'BookingModel'
-    }
+        ref: "BookingModel",
+    },
 };
 
-const userSchema = new mongoose.Schema(userSchemaRules);
+// timestamps: true adds createdAt and updatedAt automatically (Fix #11)
+const userSchema = new mongoose.Schema(userSchemaRules, { timestamps: true });
 
 const UserModel = mongoose.model("UserModel", userSchema);
 module.exports = UserModel;

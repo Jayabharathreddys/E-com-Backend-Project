@@ -7,7 +7,7 @@ Express.js + MongoDB REST API powering the JBE Commerce e-commerce platform.
 | **Live API URL** | https://ecom-backend-3sh8.onrender.com |
 | **Frontend URL** | https://jbe-commerceapp.netlify.app |
 | **Repo** | https://github.com/Jayabharathreddys/E-com-Backend-Project |
-| **DB** | MongoDB Atlas — `atlascluster.iw56sdc.mongodb.net` |
+| **DB** | MongoDB Atlas |
 
 ---
 
@@ -18,12 +18,14 @@ Express.js + MongoDB REST API powering the JBE Commerce e-commerce platform.
 | Runtime | Node.js 18+ |
 | Framework | Express.js |
 | Database | MongoDB Atlas (Mongoose ODM) |
-| Authentication | JWT — httpOnly cookie + Bearer token header |
-| Password security | AES-256-CBC (key derived from SECRET_KEY) |
+| Authentication | JWT (7-day expiry) — httpOnly cookie + Bearer token header |
+| Password hashing | **bcrypt** (12 rounds) |
 | Email | SendGrid via Nodemailer |
 | Payments | Razorpay (lazy init) |
 | Rate limiting | express-rate-limit |
-| Security | xss sanitization, CORS with credentials |
+| Security headers | helmet |
+| XSS protection | xss (global middleware on all request bodies) |
+| CORS | Credentials-enabled, specific origin only |
 | Testing | Jest + Supertest |
 | Deployment | Render (Web Service) |
 
@@ -36,13 +38,14 @@ Express.js + MongoDB REST API powering the JBE Commerce e-commerce platform.
 npm install
 ```
 
-### 2. Create `.env`
+### 2. Create `.env` (copy from `.env.example`)
 ```env
 PORT=3001
 DB_USER=your_mongo_user
 DB_PASSWORD=your_mongo_password
 DB_CLUSTER=yourcluster.mongodb.net
-SECRET_KEY=any-strong-secret
+JWT_SECRET=your_jwt_signing_secret_min_32_chars
+SECRET_KEY=your_aes_key_legacy
 SENDGRID_API_KEY=SG.xxxxxxxxxxxxxxxxxxxx
 SENDER_EMAIL=your-verified-sender@example.com
 RAZORPAY_KEY_ID=rzp_test_xxx
@@ -76,14 +79,15 @@ npm test
 | `DB_USER` | Yes | MongoDB Atlas username |
 | `DB_PASSWORD` | Yes | MongoDB Atlas password |
 | `DB_CLUSTER` | Yes | Cluster hostname e.g. `atlascluster.iw56sdc.mongodb.net` |
-| `SECRET_KEY` | Yes | JWT signing secret AND AES encryption key derivation |
+| `JWT_SECRET` | Yes | **Dedicated** JWT signing secret (separate from AES key) |
+| `SECRET_KEY` | Legacy | AES key — kept for backward-compat; will be removed once all users re-register |
 | `SENDGRID_API_KEY` | Yes | SendGrid API key (starts with `SG.`) |
 | `SENDER_EMAIL` | Yes | Verified sender email in SendGrid |
-| `RAZORPAY_KEY_ID` | Yes | Razorpay public key |
+| `RAZORPAY_KEY_ID` | Yes | Razorpay public key (`rzp_test_` or `rzp_live_`) |
 | `RAZORPAY_KEY_SECRET` | Yes | Razorpay secret key (used for HMAC verify) |
 | `ALLOWED_ORIGIN` | Yes | Frontend URL for CORS — **no trailing slash** |
 
-> **Critical:** `ALLOWED_ORIGIN` must exactly match the browser origin (e.g. `https://jbe-commerceapp.netlify.app` — no `/` at end).
+> `ALLOWED_ORIGIN` must exactly match the browser origin (e.g. `https://jbe-commerceapp.netlify.app`).
 
 ---
 
@@ -93,9 +97,9 @@ npm test
 
 | Method | Route | Auth | Rate Limited | Description |
 |--------|-------|:----:|:---:|-------------|
-| POST | `/signup` | No | No | Register user — encrypts password with AES |
-| POST | `/login` | No | Yes | Authenticate — sets cookie + returns token in body |
-| PATCH | `/forgetpassword` | No | Yes | Send OTP to email |
+| POST | `/signup` | No | No | Register — bcrypt-hashes password (12 rounds) |
+| POST | `/login` | No | Yes | Authenticate — sets cookie + returns token (7d expiry) |
+| PATCH | `/forgetpassword` | No | Yes | Send OTP to email (OTP no longer in response) |
 | PATCH | `/resetPassword/:userId` | No | No | Reset password with OTP |
 | GET | `/logout` | No | No | Clear JWT cookie |
 | POST | `/logout` | No | No | Clear JWT cookie (used by frontend Navbar) |
@@ -104,20 +108,20 @@ npm test
 
 | Method | Route | Auth | Description |
 |--------|-------|:----:|-------------|
-| GET | `/` | No | All products |
+| GET | `/` | No | All products (supports `?sort=field asc\|desc&select=fields`) |
 | GET | `/categories` | No | Category list |
 | GET | `/:productId` | No | Single product |
-| POST | `/` | Admin | Create product |
-| PATCH | `/:productId` | Admin | Update product |
-| DELETE | `/:productId` | Admin | Delete product |
+| POST | `/` | Admin/Seller | Create product |
+| PATCH | `/:productId` | Admin/Seller | Update product |
+| DELETE | `/:productId` | Admin/Seller | Delete product |
 
 ### Bookings — `/api/booking`
 
 | Method | Route | Auth | Description |
 |--------|-------|:----:|-------------|
-| POST | `/verify` | Yes | Verify Razorpay payment signature; marks booking confirmed; sends email receipt |
+| POST | `/verify` | Yes | Verify Razorpay payment — accepts `bookingId` OR `bookingIds[]` |
 | POST | `/:productId` | Yes | Initiate Razorpay order; creates pending booking |
-| GET | `/` | No | All bookings (admin) |
+| GET | `/` | Admin | All bookings — **admin only** |
 
 > `/verify` must be declared before `/:productId` in the router to avoid route conflict.
 
@@ -143,8 +147,8 @@ npm test
 
 ```
 1. POST /api/auth/login  { email, password }
-2. Server decrypts stored password, compares
-3. Signs JWT with SECRET_KEY
+2. Server runs bcrypt.compare(password, user.password)
+3. Signs JWT with JWT_SECRET, expiresIn: 7d
 4. Sets httpOnly cookie (sameSite=none, secure=true for cross-origin)
 5. Returns token in response body: { status, token, user }
 6. Frontend stores token in sessionStorage
@@ -157,15 +161,21 @@ npm test
 ## Payment Flow
 
 ```
+Single item:
 1. POST /api/booking/:productId  { priceAtThatTime, quantity }
    → creates BookingModel (status: pending)
-   → creates Razorpay order
+   → creates Razorpay order with crypto.randomUUID() receipt
    → returns { id, currency, amount, bookingId }
 
-2. POST /api/booking/verify  { razorpay_order_id, razorpay_payment_id,
-                               razorpay_signature, bookingId }
+Multi-item (frontend cart with N products):
+1. Loop: POST /api/booking/:productId for each item → collect bookingIds[]
+
+2. POST /api/booking/verify  {
+       razorpay_order_id, razorpay_payment_id, razorpay_signature,
+       bookingIds: ["id1", "id2", ...]   ← array supported
+   }
    → HMAC-SHA256 verify: order_id|payment_id signed with RAZORPAY_KEY_SECRET
-   → updates booking status to 'confirmed'
+   → BookingModel.updateMany({ _id: { $in: bookingIds } }, { status: 'confirmed' })
    → responds 200 immediately
    → sends order confirmation email in background (non-blocking)
 ```
@@ -176,12 +186,15 @@ npm test
 
 | Feature | Implementation |
 |---------|---------------|
-| JWT auth | Signed with SECRET_KEY; accepted via httpOnly cookie OR Bearer header |
-| Password encryption | AES-256-CBC with key/IV derived from SECRET_KEY (stable across restarts) |
-| Rate limiting | Login: 2 requests per 2 minutes per IP |
-| XSS protection | `xss` package sanitizes user input |
-| CORS | Specific origin only; `credentials: true`; wildcard `*` header removed |
+| Password hashing | bcrypt (12 rounds) — one-way, safe if DB is leaked |
+| JWT auth | Signed with dedicated `JWT_SECRET`; 7-day expiry; accepted via httpOnly cookie OR Bearer header |
+| OTP flow | OTP sent by email only — **never returned in API response** |
+| Rate limiting | Login + forgot-password: 2 requests per 2 minutes per IP |
+| Security headers | `helmet` — sets CSP, HSTS, X-Frame-Options, etc. |
+| XSS protection | Global `xss` middleware sanitizes all string fields in request body |
+| CORS | Specific origin only; `credentials: true`; pre-flight `OPTIONS` handled |
 | Payment verification | HMAC-SHA256 signature check on all Razorpay callbacks |
+| Auth guards | GET /booking and DELETE/PATCH /product all require authentication |
 
 ---
 
@@ -191,15 +204,14 @@ npm test
 2. **Settings → Sender Authentication → Single Sender Verification** — verify your sender email
 3. **Settings → API Keys → Create API Key** — Mail Send, Full Access
 4. Add `SENDGRID_API_KEY` and `SENDER_EMAIL` to Render environment variables
-5. Test with curl:
+5. Test:
 ```bash
 curl -X POST https://api.sendgrid.com/v3/mail/send \
   -H "Authorization: Bearer SG.your_key" \
   -H "Content-Type: application/json" \
   -d '{"personalizations":[{"to":[{"email":"test@example.com"}]}],
-       "from":{"email":"your_verified_sender@example.com"},
+       "from":{"email":"your_verified@example.com"},
        "subject":"Test","content":[{"type":"text/plain","value":"Works!"}]}'
-# 202 = success, 401 = bad key, 403 = sender not verified
 ```
 
 ---
@@ -210,8 +222,8 @@ curl -X POST https://api.sendgrid.com/v3/mail/send \
 2. New Web Service → connect repo
 3. Build command: `npm install`
 4. Start command: `npm start`
-5. Set all environment variables in Render dashboard
-6. `ALLOWED_ORIGIN` must match frontend URL exactly — **no trailing slash**
+5. Set all environment variables in Render dashboard — **use `JWT_SECRET` not just `SECRET_KEY`**
+6. `ALLOWED_ORIGIN` must match frontend URL exactly — no trailing slash
 
 ---
 
@@ -223,12 +235,43 @@ npx jest __tests__/auth.test.js       # single suite
 npx jest --forceExit                  # force quit after done
 ```
 
-| Test File | Tests | What it covers |
-|-----------|------:|----------------|
-| `__tests__/auth.test.js` | 8 | Signup validation, login success/fail, cookie set, logout |
-| `__tests__/reviews.test.js` | 6 | GET pagination, POST validation, logout (GET+POST) |
-| `__tests__/booking.test.js` | 7 | Auth guard (401), price validation, signature verify, GET all |
-| `__tests__/password.test.js` | 9 | Forgot password (unknown email, success), reset (wrong OTP, full flow) |
-| `__tests__/products.test.js` | varies | Product CRUD, categories |
+| Test File | What it covers |
+|-----------|----------------|
+| `auth.test.js` | Signup validation, bcrypt login, JWT expiry claim, wrong-password 404, status:failure on error |
+| `booking.test.js` | 401 for unauthenticated GET /booking, 401 for non-admin, price validation, signature verify, bookingIds array |
+| `password.test.js` | Forgot password (unknown email, 200 success, OTP NOT in response), reset (wrong OTP, missing body) |
+| `products.test.js` | Categories, product list, select/sort query fix, DELETE 401, PATCH 401, /route removed |
+| `reviews.test.js` | GET pagination, POST validation, logout GET+POST |
 
-> Rate limiter is mocked in `auth.test.js` and `password.test.js` via `jest.mock('../src/utils/rateLimiter')` to prevent 429 responses in test runs.
+---
+
+## Changelog
+
+### Security Fixes
+
+**Critical**
+- **#1 OTP leak** — `forgetPasswordController` no longer returns `otp` in the response body. OTP is emailed only.
+- **#2/#3 Reversible encryption** — Passwords are now hashed with **bcrypt** (12 rounds) instead of AES-256-CBC. bcrypt is a one-way hash; even with the database and the secret key, passwords cannot be recovered.
+- **#4 JWT no expiry** — All tokens now expire in 7 days (`expiresIn: '7d'`). Stolen tokens no longer grant permanent access.
+- **#5 Open bookings endpoint** — `GET /api/booking` now requires `protectRouteMiddleWare` + `isAdminMiddleWare`. Anonymous requests return 401.
+- **#6 DELETE product missing auth** — `protectRouteMiddleWare` added before `isAuthorizedMiddleWare` on `DELETE /api/product/:elementId`. Without it, `req.userId` was undefined and caused a 500.
+- **#7 SECRET_KEY dual-use** — JWT now uses a dedicated `JWT_SECRET` env var. `SECRET_KEY` is retained only for legacy AES decryption during migration.
+
+**Bugs**
+- **#8 Undefined `err` in loginController** — Removed `console.log("err", err)` that referenced an out-of-scope variable (would throw ReferenceError in strict mode).
+- **#9 getByIdFactory null check** — Fixed `if (elementDetails == "no element found")` → `if (!elementDetails)`. `findById` returns `null`, never that string.
+- **#10 Undeclared `queryPromise`** — Fixed `queryPromise = queryResPromise.select(...)` → `queryResPromise = queryResPromise.select(...)`. The select result was previously discarded.
+- **#11 Date.now() at schema load time** — All models now use `{ timestamps: true }` instead of `default: Date.now()`. The old code evaluated `Date.now()` once when the module loaded; all documents got the same timestamp.
+- **#12 Array instead of single ObjectId** — `user` and `product` fields in `BookingModel` and `ReviewModel` changed from `[mongoose.Schema.ObjectId]` to `mongoose.Schema.ObjectId`. A booking/review belongs to one user and one product.
+- **#13 .env.example key names** — Fixed `PUBLIC_KEY`/`PRIVATE_KEY` → `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` to match what `BookingRouter.js` reads from `process.env`.
+
+**Code Quality**
+- **#14 Debug console.logs** — Removed `console.log(rateLimiter)` from `rateLimiter.js`; all debug logs from `isAdminMiddleWare`/`isAuthorizedMiddleWare`; `console.log("I am inside get method")` from `getAllFactory`.
+- **#15 Wrong status code** — `createFactory` now returns `201 Created` (was 200).
+- **#16 confirmPassword in DB** — Removed `confirmPassword` from `UserModel` schema. It is a client-side validation field only.
+- **#17 Debug /route endpoint** — Removed `app.get('/route', ...)` test endpoint from `app.js`.
+- **#18 Missing helmet** — Added `helmet()` middleware for security response headers.
+- **#19 XSS not applied globally** — Added global XSS sanitization middleware in `app.js` that recursively sanitizes all string fields in `req.body`.
+- **#20 shortid deprecated** — Replaced `shortid.generate()` with `crypto.randomUUID()` (built-in Node.js 14.17+).
+- **#21 PATCH route missing** — Added `PATCH /api/product/:elementId` route and `updateProductHandler` in `ProductController.js`.
+- **#22 signup status field** — Fixed `status: "success"` → `status: "failure"` in the signup `catch` block.

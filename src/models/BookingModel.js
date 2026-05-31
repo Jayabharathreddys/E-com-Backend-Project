@@ -1,22 +1,6 @@
-const mongoose = require('mongoose');
-
+const mongoose = require("mongoose");
 
 const bookingSchemaRules = {
-
-    /**
-       1. Booking time
-       2. priceAtThat
-       3. status
-       4. user
-       5. product, // concept of nested schema we need to use. document size = 16MB
-       6. paymentOrderId
-    */
-
-    bookedAt: {
-        type: Date,
-        default: Date.now(),
-    },
-
     priceAtThatTime: {
         type: Number,
         required: true,
@@ -24,42 +8,39 @@ const bookingSchemaRules = {
     status: {
         type: String,
         required: true,
-        default: 'pending',
-        enum: ['pending', 'failed', 'success', 'confirmed']
+        default: "pending",
+        enum: ["pending", "failed", "success", "confirmed"],
     },
-
-    user:{
-
-        type: [mongoose.Schema.ObjectId],
+    // Fix #12: was [mongoose.Schema.ObjectId] (array type) — a booking belongs
+    // to exactly ONE user and ONE product, so use a single ObjectId ref.
+    user: {
+        type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "UserModel"
-
+        ref: "UserModel",
     },
-
     product: {
-        type: [mongoose.Schema.ObjectId],
+        type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "ProductModel"
-
+        ref: "ProductModel",
     },
-
     orderId: {
-        type: String
+        type: String,
     },
     payment_order_id: {
-        type: String
+        type: String,
     },
     payment_id: {
-        type: String
+        type: String,
     },
     quantity: {
         type: Number,
-        default: 1
-    }
+        default: 1,
+    },
 };
 
-const bookingSchema = new mongoose.Schema(bookingSchemaRules);
+// Fix #11: timestamps:true adds createdAt/updatedAt per-document (replaces
+// the buggy `default: Date.now()` that evaluated once at module load time).
+const bookingSchema = new mongoose.Schema(bookingSchemaRules, { timestamps: true });
 
-const BookingModel = new mongoose.model('BookingModel', bookingSchema);
-
+const BookingModel = mongoose.model("BookingModel", bookingSchema);
 module.exports = BookingModel;
