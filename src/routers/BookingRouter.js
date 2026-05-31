@@ -107,25 +107,21 @@ const verifyPaymentController = async (req, res) => {
             await booking.save();
         }
 
-        // Send email receipt
-        try {
-            const user = await UserModel.findById(req.userId);
-            if (user && user.email) {
-                const amountRs = booking ? (booking.priceAtThatTime * (booking.quantity || 1)).toFixed(2) : "N/A";
-                const html = orderHtmlTemplate
-                    .replace("#{USER_NAME}", user.name || "Customer")
-                    .replace("#{AMOUNT}",    amountRs)
-                    .replace("#{ORDER_ID}",  razorpay_order_id)
-                    .replace("#{PAYMENT_ID}", razorpay_payment_id);
-                const text = `Hi ${user.name}, your payment of Rs. ${amountRs} is confirmed. Order: ${razorpay_order_id}`;
-                await sendEmailHelper(null, html, user.name, user.email, "Order Confirmation - JBE Commerce", text);
-            }
-        } catch (emailErr) {
-            // Email failure must not fail the payment confirmation
-            console.error("Email send failed:", emailErr.message);
-        }
-
+        // Respond immediately — don't make client wait for email
         res.status(200).json({ status: "success", message: "Payment verified successfully" });
+
+        // Send email in background (fire-and-forget after response is sent)
+        UserModel.findById(req.userId).then(user => {
+            if (!user || !user.email) return;
+            const amountRs = booking ? (booking.priceAtThatTime * (booking.quantity || 1)).toFixed(2) : "N/A";
+            const html = orderHtmlTemplate
+                .replace("#{USER_NAME}", user.name || "Customer")
+                .replace("#{AMOUNT}",    amountRs)
+                .replace("#{ORDER_ID}",  razorpay_order_id)
+                .replace("#{PAYMENT_ID}", razorpay_payment_id);
+            const text = `Hi ${user.name}, your payment of Rs. ${amountRs} is confirmed. Order: ${razorpay_order_id}`;
+            return sendEmailHelper(null, html, user.name, user.email, "Order Confirmation - JBE Commerce", text);
+        }).catch(err => console.error("Email send failed:", err.message));
     } catch (err) {
         res.status(500).json({ status: "failure", message: err.message });
     }
