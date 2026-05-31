@@ -1,4 +1,8 @@
 const request = require('supertest');
+
+// Mock rate limiter so login tests never get 429
+jest.mock('../src/utils/rateLimiter', () => (req, res, next) => next());
+
 const app = require('../app');
 
 // Use a unique email per test run to avoid duplicate key errors

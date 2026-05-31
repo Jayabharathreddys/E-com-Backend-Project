@@ -1,7 +1,13 @@
 # JBE Commerce — Backend API
 
 Express.js + MongoDB REST API powering the JBE Commerce e-commerce platform.
-Live URL: **https://ecom-backend-3sh8.onrender.com**
+
+| | |
+|---|---|
+| **Live API URL** | https://ecom-backend-3sh8.onrender.com |
+| **Frontend URL** | https://jbe-commerceapp.netlify.app |
+| **Repo** | https://github.com/Jayabharathreddys/E-com-Backend-Project |
+| **DB** | MongoDB Atlas — `atlascluster.iw56sdc.mongodb.net` |
 
 ---
 
@@ -217,7 +223,12 @@ npx jest __tests__/auth.test.js       # single suite
 npx jest --forceExit                  # force quit after done
 ```
 
-| Test File | What it covers |
-|-----------|----------------|
-| `__tests__/reviews.test.js` | GET reviews pagination, POST review validation, logout endpoints |
-| `__tests__/booking.test.js` | Booking creation validation, verify signature, missing fields, email mock |
+| Test File | Tests | What it covers |
+|-----------|------:|----------------|
+| `__tests__/auth.test.js` | 8 | Signup validation, login success/fail, cookie set, logout |
+| `__tests__/reviews.test.js` | 6 | GET pagination, POST validation, logout (GET+POST) |
+| `__tests__/booking.test.js` | 7 | Auth guard (401), price validation, signature verify, GET all |
+| `__tests__/password.test.js` | 9 | Forgot password (unknown email, success), reset (wrong OTP, full flow) |
+| `__tests__/products.test.js` | varies | Product CRUD, categories |
+
+> Rate limiter is mocked in `auth.test.js` and `password.test.js` via `jest.mock('../src/utils/rateLimiter')` to prevent 429 responses in test runs.
