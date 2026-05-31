@@ -39,11 +39,11 @@ beforeAll(async () => {
 
 // ── POST /api/booking/:productId ─────────────────────────────────────────────
 describe("POST /api/booking/:productId", () => {
-    it("returns 500 when not authenticated", async () => {
+    it("returns 401 when not authenticated", async () => {
         const res = await request(app)
             .post("/api/booking/64f1a2b3c4d5e6f7a8b9c0d1")
             .send({ priceAtThatTime: 100, quantity: 1 });
-        expect(res.status).toBe(500); // protectRouteMiddleWare throws 500 on no token
+        expect(res.status).toBe(401); // middleware now returns 401 (not 500) on missing token
     });
 
     it("returns 400 when priceAtThatTime is missing", async () => {
@@ -101,7 +101,7 @@ describe("POST /api/booking/verify", () => {
         expect(res.body.message).toMatch(/Invalid payment signature/);
     });
 
-    it("returns 500 when not authenticated", async () => {
+    it("returns 401 when not authenticated", async () => {
         const res = await request(app)
             .post("/api/booking/verify")
             .send({
@@ -109,7 +109,7 @@ describe("POST /api/booking/verify", () => {
                 razorpay_payment_id: "pay_fake",
                 razorpay_signature:  "sig",
             });
-        expect(res.status).toBe(500);
+        expect(res.status).toBe(401);
     });
 });
 

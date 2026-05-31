@@ -449,6 +449,118 @@ curl -X POST https://api.sendgrid.com/v3/mail/send \
 
 ---
 
+## 22. "Sending OTP..." Stuck Forever — forgetpassword Awaited Email
+
+**Symptom**
+Clicking "Forgot password?" and entering an email caused the page to show "Sending OTP..." indefinitely with no response.
+
+**Root Cause**
+Same pattern as the payment verify issue (#8): `forgetPasswordController` called `await sendEmailHelper(...)` before sending the HTTP response. If SendGrid is not configured or slow, the response never arrives and the frontend stays in loading state.
+
+**Fix**
+Save OTP to DB first, respond immediately, then send email in background:
+```js
+// Save OTP
+user.token = otp;
+user.otpExpiry = Date.now() + 1000 * 60 * 5;
+await user.save();
+
+// Respond immediately
+res.status(200).json({ status: "success", userId: user.id, otp });
+
+// Email in background
+sendEmailHelper(otp, template, user.name, user.email)
+    .catch(err => console.error("OTP email failed:", err.message));
+```
+
+---
+
+## 23. Reset Password Broke Login — Plain-Text Password Saved
+
+**Symptom**
+After successfully resetting a password via the OTP flow, login with the new password failed with a "bad decrypt" error.
+
+**Root Cause**
+`resetPasswordController` saved the new password as plain text:
+```js
+user.password = password;   // plain text!
+```
+But `loginController` uses `decrypt(user.password)` to compare. Decrypting plain text throws a crypto error.
+
+**Fix**
+Encrypt before saving — same as signup does:
+```js
+user.password        = encrypt(password);
+user.confirmPassword = encrypt(confirmPasword || password);
+```
+
+---
+
+## 24. Tests Failing — Rate Limiter Returns 429 / HTML in Jest
+
+**Symptom**
+```
+Expected: 200
+Received: 429
+```
+Auth and password tests received HTTP 429 ("Too Many Requests") or `text/html` content-type instead of JSON. All assertions failed.
+
+**Root Cause**
+The rate limiter (`express-rate-limit`) shares state across test runs. After 2 login/forgetpassword calls within 2 minutes, all subsequent requests are blocked with a plain HTML 429 response.
+
+**Fix**
+Mock the rate limiter in test files so it becomes a pass-through middleware:
+```js
+jest.mock('../src/utils/rateLimiter', () => (req, res, next) => next());
+```
+This must appear **before** `require('../app')` because Jest hoists `jest.mock()` calls.
+
+---
+
+## 25. Tests Failing — CartProvider Named Export Missing
+
+**Symptom**
+```
+Element type is invalid: expected a string or class/function but got: undefined
+```
+`Navbar.test.jsx` crashed immediately on render.
+
+**Root Cause**
+`CartProvider.jsx` only had a default export (`export default ContextProvider`). The test imported it as a named export: `import { CartProvider } from '../context/cart/CartProvider'`. Named import of a default-only module returns `undefined`.
+
+**Fix**
+Added named export alongside default:
+```js
+export { ContextProvider as CartProvider };   // for tests
+export default ContextProvider;
+```
+
+---
+
+## 26. CartItem Tests Failing — Currency Symbol and price.toFixed Error
+
+**Symptom**
+```
+Unable to find element with text: $109.99
+TypeError: price.toFixed is not a function
+```
+
+**Root Cause (A)** CartItem.jsx was updated to use `Rs.` but tests still checked for `$`.
+
+**Root Cause (B)** When cart data passes `price` as a string (e.g., `'100'`), calling `price.toFixed(2)` throws because strings don't have `.toFixed`.
+
+**Fix**
+Parse price to float in CartItem.jsx:
+```js
+const price = parseFloat(cartData.price) || 0;
+```
+Update test assertions to use regex (Rs. and the number are split text nodes):
+```js
+expect(screen.getByText(/109\.99/)).toBeInTheDocument();
+```
+
+---
+
 ## Summary Table
 
 | # | Challenge | Category | Root Cause | Fix |
@@ -474,3 +586,8 @@ curl -X POST https://api.sendgrid.com/v3/mail/send \
 | 19 | Auth guard always false | Logic | user initialised as `{}` (truthy) | Changed to `null` |
 | 20 | Null bytes in JSX files | Corruption | bash heredoc unreliable | Use Python open() for all file writes |
 | 21 | Email not received | Config | SendGrid sender not verified | Verify sender + add env vars |
+| 22 | Sending OTP stuck forever | Performance | forgetpassword awaited SendGrid | Respond first; email in background |
+| 23 | Login fails after password reset | Logic | Plain-text password saved on reset | Encrypt new password before saving |
+| 24 | Tests get 429 from rate limiter | Testing | Rate limiter shares state across runs | `jest.mock('../src/utils/rateLimiter')` |
+| 25 | Navbar tests crash (undefined) | Testing | CartProvider had no named export | Added `export { ContextProvider as CartProvider }` |
+| 26 | CartItem tests fail — $ vs Rs. | Testing | Tests used old currency; price as string | Use regex; `parseFloat(cartData.price)` |

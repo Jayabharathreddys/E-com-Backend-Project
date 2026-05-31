@@ -1,8 +1,12 @@
 const request = require("supertest");
-const app     = require("../app");
+
+// Mock rate limiter — forgetpassword is rate-limited; bypass in tests
+jest.mock("../src/utils/rateLimiter", () => (req, res, next) => next());
 
 // Mock email so tests never hit SendGrid
 jest.mock("../src/utils/dynamicMailSender", () => jest.fn().mockResolvedValue(undefined));
+
+const app = require("../app");
 
 const UNIQUE = Date.now();
 const USER = {
@@ -48,12 +52,13 @@ describe("PATCH /api/auth/forgetpassword", () => {
         }
     }, 15000);
 
-    it("returns JSON with status field", async () => {
+    it("returns JSON with status field for unknown email", async () => {
         const res = await request(app)
             .patch("/api/auth/forgetpassword")
-            .send({ email: "nobody@nonexistent.xyz" });
+            .send({ email: `nobody_unknown_${Date.now()}@nonexistent.xyz` });
         expect(res.headers["content-type"]).toMatch(/json/);
         expect(res.body).toHaveProperty("status");
+        expect(res.status).toBe(404);
     });
 });
 
