@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 
 const reviewSchemaRules = {
     review: {
@@ -16,12 +16,12 @@ const reviewSchemaRules = {
     user: {
         type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "UserModel",
+        ref: 'UserModel',
     },
     product: {
         type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "ProductModel",
+        ref: 'ProductModel',
     },
 };
 
@@ -29,5 +29,5 @@ const reviewSchemaRules = {
 // evaluated once at module load time (giving all docs the same timestamp).
 const reviewSchema = new mongoose.Schema(reviewSchemaRules, { timestamps: true });
 
-const reviewModel = mongoose.model("ReviewModel", reviewSchema);
+const reviewModel = mongoose.model('ReviewModel', reviewSchema);
 module.exports = reviewModel;

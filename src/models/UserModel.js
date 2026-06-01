@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 
 const userSchemaRules = {
     name: {
@@ -29,16 +29,16 @@ const userSchemaRules = {
     },
     role: {
         type: String,
-        default: "user",
+        default: 'user',
     },
     bookings: {
         type: [mongoose.Schema.ObjectId],
-        ref: "BookingModel",
+        ref: 'BookingModel',
     },
 };
 
 // timestamps: true adds createdAt and updatedAt automatically (Fix #11)
 const userSchema = new mongoose.Schema(userSchemaRules, { timestamps: true });
 
-const UserModel = mongoose.model("UserModel", userSchema);
+const UserModel = mongoose.model('UserModel', userSchema);
 module.exports = UserModel;

@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const mongoose = require('mongoose');
 
 const bookingSchemaRules = {
     priceAtThatTime: {
@@ -8,20 +8,20 @@ const bookingSchemaRules = {
     status: {
         type: String,
         required: true,
-        default: "pending",
-        enum: ["pending", "failed", "success", "confirmed"],
+        default: 'pending',
+        enum: ['pending', 'failed', 'success', 'confirmed'],
     },
     // Fix #12: was [mongoose.Schema.ObjectId] (array type) — a booking belongs
     // to exactly ONE user and ONE product, so use a single ObjectId ref.
     user: {
         type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "UserModel",
+        ref: 'UserModel',
     },
     product: {
         type: mongoose.Schema.ObjectId,
         required: true,
-        ref: "ProductModel",
+        ref: 'ProductModel',
     },
     orderId: {
         type: String,
@@ -42,5 +42,5 @@ const bookingSchemaRules = {
 // the buggy `default: Date.now()` that evaluated once at module load time).
 const bookingSchema = new mongoose.Schema(bookingSchemaRules, { timestamps: true });
 
-const BookingModel = mongoose.model("BookingModel", bookingSchema);
+const BookingModel = mongoose.model('BookingModel', bookingSchema);
 module.exports = BookingModel;

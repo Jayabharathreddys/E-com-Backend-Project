@@ -1,25 +1,26 @@
-const express = require("express");
-const dotenv = require("dotenv");
-const mongoose = require("mongoose");
-const cookieParser = require("cookie-parser");
-const cors = require("cors");
-const helmet = require("helmet");   // Fix #18: security headers
-const xss = require("xss");
+const express = require('express');
+const dotenv = require('dotenv');
+const mongoose = require('mongoose');
+const cookieParser = require('cookie-parser');
+const cors = require('cors');
+const helmet = require('helmet'); // Fix #18: security headers
+const xss = require('xss');
 
 dotenv.config();
 
 const corsConfig = {
-    origin: process.env.ALLOWED_ORIGIN || "http://localhost:5173",
+    origin: process.env.ALLOWED_ORIGIN || 'http://localhost:5173',
     credentials: true,
 };
 
 const { PORT, DB_PASSWORD, DB_USER, DB_CLUSTER } = process.env;
 
-const dbURL = `mongodb+srv://${DB_USER}:${DB_PASSWORD}@${DB_CLUSTER || "cluster0.jdq8n60.mongodb.net"}/?retryWrites=true&w=majority`;
+const dbURL = `mongodb+srv://${DB_USER}:${DB_PASSWORD}@${DB_CLUSTER || 'cluster0.jdq8n60.mongodb.net'}/?retryWrites=true&w=majority`;
 
-mongoose.connect(dbURL)
-    .then(() => console.log("connected to db"))
-    .catch(err => console.error("DB connection error:", err));
+mongoose
+    .connect(dbURL)
+    .then(() => console.log('connected to db'))
+    .catch((err) => console.error('DB connection error:', err));
 
 const app = express();
 
@@ -29,7 +30,7 @@ const app = express();
 app.use(helmet());
 
 app.use(cors(corsConfig));
-app.options("*", cors(corsConfig));
+app.options('*', cors(corsConfig));
 
 app.use(express.json());
 app.use(cookieParser());
@@ -37,12 +38,12 @@ app.use(cookieParser());
 // Fix #19: XSS sanitization applied globally to all string fields in request body.
 // Recursively sanitizes every string value so no controller has to do it individually.
 app.use((req, _res, next) => {
-    if (req.body && typeof req.body === "object") {
+    if (req.body && typeof req.body === 'object') {
         const sanitize = (obj) => {
             for (const key of Object.keys(obj)) {
-                if (typeof obj[key] === "string") {
+                if (typeof obj[key] === 'string') {
                     obj[key] = xss(obj[key]);
-                } else if (obj[key] && typeof obj[key] === "object") {
+                } else if (obj[key] && typeof obj[key] === 'object') {
                     sanitize(obj[key]);
                 }
             }
@@ -56,21 +57,21 @@ app.use((req, _res, next) => {
 // behaviour and served no production purpose.
 
 // ── Routers ───────────────────────────────────────────────────────────────────
-const UserRouter    = require("./src/routers/UserRouter");
-const ProductRouter = require("./src/routers/ProductRouter");
-const AuthRouter    = require("./src/routers/AuthRouter");
-const BookingRouter = require("./src/routers/BookingRouter");
-const ReviewRouter  = require("./src/routers/ReviewRouter");
+const UserRouter = require('./src/routers/UserRouter');
+const ProductRouter = require('./src/routers/ProductRouter');
+const AuthRouter = require('./src/routers/AuthRouter');
+const BookingRouter = require('./src/routers/BookingRouter');
+const ReviewRouter = require('./src/routers/ReviewRouter');
 
-app.use("/api/user",    UserRouter);
-app.use("/api/product", ProductRouter);
-app.use("/api/auth",    AuthRouter);
-app.use("/api/booking", BookingRouter);
-app.use("/api/review",  ReviewRouter);
+app.use('/api/user', UserRouter);
+app.use('/api/product', ProductRouter);
+app.use('/api/auth', AuthRouter);
+app.use('/api/booking', BookingRouter);
+app.use('/api/review', ReviewRouter);
 
 // ── 404 catch-all ─────────────────────────────────────────────────────────────
 app.use(function (req, res) {
-    res.status(404).json({ status: "failure", message: "route not found" });
+    res.status(404).json({ status: 'failure', message: 'route not found' });
 });
 
 if (require.main === module) {

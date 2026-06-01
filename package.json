@@ -8,8 +8,8 @@
         "dev": "nodemon app.js",
         "seed": "node seed.js",
         "test": "jest --forceExit",
-        "lint": "eslint . --ext .js --report-unused-disable-directives --max-warnings 0",
-        "lint:fix": "eslint . --ext .js --fix",
+        "lint": "eslint . --max-warnings 0",
+        "lint:fix": "eslint . --fix",
         "format": "prettier --write \"**/*.{js,json,md}\"",
         "format:check": "prettier --check \"**/*.{js,json,md}\"",
         "prepare": "husky"
