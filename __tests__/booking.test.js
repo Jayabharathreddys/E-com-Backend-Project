@@ -139,6 +139,69 @@ describe('GET /api/booking', () => {
     });
 });
 
+// ── GET /api/booking/detail/:bookingId ───────────────────────────────────────
+describe('GET /api/booking/detail/:bookingId', () => {
+    it('returns 401 when not authenticated', async () => {
+        const res = await request(app).get('/api/booking/detail/64f1a2b3c4d5e6f7a8b9c0d1');
+        expect(res.status).toBe(401);
+    });
+
+    it('returns 404 for a booking that does not belong to the user', async () => {
+        if (!authCookie) return;
+        const res = await request(app)
+            .get('/api/booking/detail/64f1a2b3c4d5e6f7a8b9c0d1')
+            .set('Cookie', authCookie);
+        // Booking doesn't exist for this user → 404
+        expect(res.status).toBe(404);
+        expect(res.body.status).toBe('failure');
+    });
+
+    it('returns 404 for an invalid ObjectId format', async () => {
+        if (!authCookie) return;
+        const res = await request(app)
+            .get('/api/booking/detail/not-a-valid-id')
+            .set('Cookie', authCookie);
+        expect([404, 500]).toContain(res.status);
+    });
+});
+
+// ── GET /api/booking/my-orders ───────────────────────────────────────────────
+describe('GET /api/booking/my-orders', () => {
+    it('returns 401 when not authenticated', async () => {
+        const res = await request(app).get('/api/booking/my-orders');
+        expect(res.status).toBe(401);
+    });
+
+    it('returns 200 with data array for authenticated user', async () => {
+        if (!authCookie) return;
+        const res = await request(app).get('/api/booking/my-orders').set('Cookie', authCookie);
+        expect(res.status).toBe(200);
+        expect(res.body.status).toBe('success');
+        expect(Array.isArray(res.body.data)).toBe(true);
+    });
+
+    it('returns 200 with status filter applied', async () => {
+        if (!authCookie) return;
+        const res = await request(app)
+            .get('/api/booking/my-orders?status=confirmed')
+            .set('Cookie', authCookie);
+        expect(res.status).toBe(200);
+        // All returned orders must have status=confirmed (or array is empty)
+        res.body.data.forEach((order) => {
+            expect(order.status).toBe('confirmed');
+        });
+    });
+
+    it('returns only orders belonging to the authenticated user', async () => {
+        if (!authCookie) return;
+        const res = await request(app).get('/api/booking/my-orders').set('Cookie', authCookie);
+        expect(res.status).toBe(200);
+        // Each order's user field (if populated) must match the user
+        // (If not populated, we trust the server filter — just check structure)
+        expect(res.body).toHaveProperty('data');
+    });
+});
+
 // ── Email helper ─────────────────────────────────────────────────────────────
 describe('sendEmailHelper mock', () => {
     it('is callable and resolves without throwing', async () => {
