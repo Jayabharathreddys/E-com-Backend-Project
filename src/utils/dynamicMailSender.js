@@ -1,13 +1,13 @@
-const nodemailer = require("nodemailer");
-const dotenv = require("dotenv");
+const nodemailer = require('nodemailer');
+const dotenv = require('dotenv');
 dotenv.config();
 
 const transporter = nodemailer.createTransport({
-    host:   "smtp.sendgrid.net",
-    port:   465,
+    host: 'smtp.sendgrid.net',
+    port: 465,
     secure: true,
     auth: {
-        user: "apikey",
+        user: 'apikey',
         pass: process.env.SENDGRID_API_KEY,
     },
 });
@@ -15,7 +15,7 @@ const transporter = nodemailer.createTransport({
 async function emailSender(to, subject, html, text) {
     const emailObject = {
         to,
-        from:    process.env.SENDER_EMAIL,
+        from: process.env.SENDER_EMAIL,
         subject,
         text,
         html,
@@ -32,17 +32,15 @@ async function emailSender(to, subject, html, text) {
  */
 async function sendEmailHelper(otp, htmlTemplate, userName, to, customSubject, customText) {
     let finalHtml = htmlTemplate;
-    let subject   = customSubject || "RESET PASSWORD Verification OTP";
-    let text      = customText;
+    let subject = customSubject || 'RESET PASSWORD Verification OTP';
+    let text = customText;
 
     if (otp !== null && otp !== undefined) {
-        finalHtml = htmlTemplate
-            .replace("#{USER_NAME}", userName)
-            .replace("#{OTP}", otp);
+        finalHtml = htmlTemplate.replace('#{USER_NAME}', userName).replace('#{OTP}', otp);
         text = text || `Hi ${userName}, your OTP to reset your password is ${otp}`;
     }
 
-    await emailSender(to, subject, finalHtml, text || "");
+    await emailSender(to, subject, finalHtml, text || '');
 }
 
 module.exports = sendEmailHelper;

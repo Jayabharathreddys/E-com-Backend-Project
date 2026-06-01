@@ -6,12 +6,12 @@ const createFactory = (ElementModel) => {
 
             // Fix #15: 201 Created (was incorrectly 200)
             res.status(201).json({
-                status: "success",
-                message: "added the element",
+                status: 'success',
+                message: 'added the element',
                 data: element,
             });
         } catch (err) {
-            res.status(500).json({ status: "failure", message: err.message });
+            res.status(500).json({ status: 'failure', message: err.message });
         }
     };
 };
@@ -22,11 +22,11 @@ const getAllFactory = (ElementModel) => {
             // Fix #14: removed debug console.log("I am inside get method")
             const elementDataStore = await ElementModel.find();
             if (elementDataStore.length === 0) {
-                throw new Error("No elements are present");
+                throw new Error('No elements are present');
             }
-            res.status(200).json({ status: "success", data: elementDataStore });
+            res.status(200).json({ status: 'success', data: elementDataStore });
         } catch (err) {
-            res.status(404).json({ status: "failure", message: err.message });
+            res.status(404).json({ status: 'failure', message: err.message });
         }
     };
 };
@@ -40,14 +40,14 @@ const getByIdFactory = (ElementModel) => {
             // Fix #9: findById returns null when not found, never the string "no element found"
             if (!elementDetails) {
                 return res.status(404).json({
-                    status: "failure",
+                    status: 'failure',
                     message: `element with id ${elementId} not found`,
                 });
             }
 
-            res.status(200).json({ status: "success", data: elementDetails });
+            res.status(200).json({ status: 'success', data: elementDetails });
         } catch (err) {
-            res.status(404).json({ status: "failure", message: err.message });
+            res.status(404).json({ status: 'failure', message: err.message });
         }
     };
 };
@@ -58,11 +58,13 @@ const deleteByIdFactory = (ElementModel) => {
         try {
             const element = await ElementModel.findByIdAndDelete(elementId);
             if (!element) {
-                return res.status(404).json({ status: "failure", message: `element with id ${elementId} not found` });
+                return res
+                    .status(404)
+                    .json({ status: 'failure', message: `element with id ${elementId} not found` });
             }
-            res.status(200).json({ status: "success", data: element });
+            res.status(200).json({ status: 'success', data: element });
         } catch (err) {
-            res.status(500).json({ status: "failure", message: err.message });
+            res.status(500).json({ status: 'failure', message: err.message });
         }
     };
 };
