@@ -162,8 +162,46 @@ const verifyPaymentController = async (req, res) => {
     }
 };
 
-// /verify must be declared before /:productId to avoid route conflict
+/* ── GET /api/booking/detail/:bookingId ──────────────────────────────────── */
+// Returns a single booking that belongs to the authenticated user.
+const getBookingDetailController = async (req, res) => {
+    try {
+        const booking = await BookingModel.findOne({
+            _id: req.params.bookingId,
+            user: req.userId,
+        }).populate('product', 'name price productImages categories');
+
+        if (!booking) {
+            return res.status(404).json({ status: 'failure', message: 'Order not found' });
+        }
+        res.status(200).json({ status: 'success', data: booking });
+    } catch (err) {
+        res.status(500).json({ status: 'failure', message: err.message });
+    }
+};
+
+/* ── GET /api/booking/my-orders ───────────────────────────────────────────── */
+// Returns all bookings for the currently authenticated user, newest first.
+// Supports optional ?status= filter (confirmed|pending|failed).
+const getMyOrdersController = async (req, res) => {
+    try {
+        const filter = { user: req.userId };
+        if (req.query.status) filter.status = req.query.status;
+
+        const orders = await BookingModel.find(filter)
+            .populate('product', 'name price productImages categories')
+            .sort({ createdAt: -1 });
+
+        res.status(200).json({ status: 'success', data: orders });
+    } catch (err) {
+        res.status(500).json({ status: 'failure', message: err.message });
+    }
+};
+
+// Static routes must come before /:productId to avoid route conflicts
 BookingRouter.post('/verify', protectRouteMiddleWare, verifyPaymentController);
+BookingRouter.get('/my-orders', protectRouteMiddleWare, getMyOrdersController);
+BookingRouter.get('/detail/:bookingId', protectRouteMiddleWare, getBookingDetailController);
 BookingRouter.post('/:productId', protectRouteMiddleWare, initialBookingController);
 // Fix #5: GET /api/booking is admin-only
 BookingRouter.get('/', protectRouteMiddleWare, isAdminMiddleWare, getAllBookings);
