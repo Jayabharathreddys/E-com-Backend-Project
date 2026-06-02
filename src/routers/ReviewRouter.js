@@ -115,8 +115,9 @@ ReviewRouter.get('/', protectRouteMiddleWare, isAdminMiddleWare, async (req, res
 
 ReviewRouter.delete('/:reviewId', protectRouteMiddleWare, isAdminMiddleWare, async (req, res) => {
     const mongoose = require('mongoose');
-    const session = await mongoose.startSession();
+    let session;
     try {
+        session = await mongoose.startSession(); // inside try so startSession failures are caught
         let deleted = false;
         await session.withTransaction(async () => {
             const review = await ReviewModel.findByIdAndDelete(req.params.reviewId, { session });
@@ -150,7 +151,7 @@ ReviewRouter.delete('/:reviewId', protectRouteMiddleWare, isAdminMiddleWare, asy
     } catch (err) {
         res.status(500).json({ status: 'failure', message: err.message });
     } finally {
-        session.endSession();
+        if (session) await session.endSession();
     }
 });
 
