@@ -296,6 +296,9 @@ const isAuthorizedMiddleWare = function (allowedRoles) {
 };
 
 // ── Verify Email ──────────────────────────────────────────────────────────────
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+
 const verifyEmailController = async (req, res) => {
     try {
         const { userId } = req.params;
@@ -308,21 +311,47 @@ const verifyEmailController = async (req, res) => {
         if (user.isEmailVerified) {
             return res.status(200).json({ status: 'success', message: 'Email already verified' });
         }
-        if (!otp || user.token !== otp) {
-            return res.status(400).json({ status: 'failure', message: 'Invalid OTP' });
-        }
-        if (Date.now() >= user.otpExpiry) {
-            return res
-                .status(400)
-                .json({
-                    status: 'failure',
-                    message: 'OTP has expired — please sign up again or request a new OTP',
-                });
+
+        // Check lockout
+        if (user.otpLockedUntil && Date.now() < user.otpLockedUntil.getTime()) {
+            const remaining = Math.ceil((user.otpLockedUntil.getTime() - Date.now()) / 60000);
+            return res.status(429).json({
+                status: 'failure',
+                message: `Too many failed attempts. Try again in ${remaining} minute${remaining !== 1 ? 's' : ''}.`,
+            });
         }
 
+        if (!otp || user.token !== otp) {
+            user.failedOtpAttempts = (user.failedOtpAttempts || 0) + 1;
+            if (user.failedOtpAttempts >= OTP_MAX_ATTEMPTS) {
+                user.otpLockedUntil = new Date(Date.now() + OTP_LOCK_DURATION_MS);
+                user.token = undefined;
+                user.otpExpiry = undefined;
+            }
+            await user.save();
+            const attemptsLeft = OTP_MAX_ATTEMPTS - user.failedOtpAttempts;
+            return res.status(400).json({
+                status: 'failure',
+                message:
+                    user.failedOtpAttempts >= OTP_MAX_ATTEMPTS
+                        ? 'Too many failed attempts. Your OTP has been invalidated. Please request a new one after 15 minutes.'
+                        : `Invalid OTP. ${attemptsLeft > 0 ? `${attemptsLeft} attempt${attemptsLeft !== 1 ? 's' : ''} remaining.` : ''}`,
+            });
+        }
+
+        if (Date.now() >= user.otpExpiry) {
+            return res.status(400).json({
+                status: 'failure',
+                message: 'OTP has expired — please request a new OTP',
+            });
+        }
+
+        // Success — reset all OTP tracking fields
         user.isEmailVerified = true;
         user.token = undefined;
         user.otpExpiry = undefined;
+        user.failedOtpAttempts = 0;
+        user.otpLockedUntil = undefined;
         await user.save();
 
         res.status(200).json({ status: 'success', message: 'Email verified — you can now log in' });
@@ -371,22 +400,42 @@ const updateUserRoleController = async (req, res) => {
         const { role } = req.body;
         const allowedRoles = ['user', 'seller', 'admin'];
         if (!role || !allowedRoles.includes(role)) {
-            return res
-                .status(400)
-                .json({
-                    status: 'failure',
-                    message: `role must be one of: ${allowedRoles.join(', ')}`,
-                });
+            return res.status(400).json({
+                status: 'failure',
+                message: `role must be one of: ${allowedRoles.join(', ')}`,
+            });
         }
-        const user = await UserModel.findByIdAndUpdate(
-            userId,
-            { role },
-            { new: true, runValidators: true }
-        ).select('name email role');
-        if (!user) {
+
+        // Prevent self-demotion
+        if (req.userId && req.userId.toString() === userId && role !== 'admin') {
+            return res.status(400).json({
+                status: 'failure',
+                message: 'You cannot demote your own admin account.',
+            });
+        }
+
+        // Prevent removing the last admin
+        const target = await UserModel.findById(userId);
+        if (!target) {
             return res.status(404).json({ status: 'failure', message: 'User not found' });
         }
-        res.status(200).json({ status: 'success', data: user });
+        if (target.role === 'admin' && role !== 'admin') {
+            const adminCount = await UserModel.countDocuments({ role: 'admin' });
+            if (adminCount <= 1) {
+                return res.status(400).json({
+                    status: 'failure',
+                    message: 'Cannot remove the last admin. Promote another user first.',
+                });
+            }
+        }
+
+        target.role = role;
+        await target.save();
+
+        res.status(200).json({
+            status: 'success',
+            data: { _id: target._id, name: target.name, email: target.email, role: target.role },
+        });
     } catch (err) {
         res.status(500).json({ status: 'failure', message: err.message });
     }

@@ -118,6 +118,23 @@ ReviewRouter.delete('/:reviewId', protectRouteMiddleWare, isAdminMiddleWare, asy
         const review = await ReviewModel.findByIdAndDelete(req.params.reviewId);
         if (!review)
             return res.status(404).json({ status: 'failure', message: 'Review not found' });
+
+        // Keep ProductModel.reviews[] and averageRating consistent after deletion
+        const product = await ProductModel.findById(review.product);
+        if (product) {
+            product.reviews = product.reviews.filter(
+                (id) => id.toString() !== review._id.toString()
+            );
+            if (product.reviews.length === 0) {
+                product.averageRating = 0;
+            } else {
+                const remaining = await ReviewModel.find({ product: review.product });
+                const sum = remaining.reduce((acc, r) => acc + r.rating, 0);
+                product.averageRating = sum / remaining.length;
+            }
+            await product.save();
+        }
+
         res.status(200).json({ status: 'success', message: 'Review deleted' });
     } catch (err) {
         res.status(500).json({ status: 'failure', message: err.message });

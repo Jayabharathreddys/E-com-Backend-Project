@@ -38,6 +38,14 @@ const userSchemaRules = {
         type: Boolean,
         default: true,
     },
+    // OTP brute-force protection
+    failedOtpAttempts: {
+        type: Number,
+        default: 0,
+    },
+    otpLockedUntil: {
+        type: Date,
+    },
     bookings: {
         type: [mongoose.Schema.ObjectId],
         ref: 'BookingModel',
