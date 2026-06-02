@@ -21,7 +21,7 @@ const adminCounterSchema = new mongoose.Schema(
         _id: { type: String }, // fixed value: 'admins'
         count: { type: Number, required: true, min: 0 },
     },
-    { _id: false, versionKey: false }
+    { versionKey: false }
 );
 
 const AdminCounterModel = mongoose.model('AdminCounter', adminCounterSchema);
