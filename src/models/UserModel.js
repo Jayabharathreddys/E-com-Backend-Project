@@ -30,6 +30,21 @@ const userSchemaRules = {
     role: {
         type: String,
         default: 'user',
+        enum: ['user', 'seller', 'admin'],
+    },
+    // Email verification — default true so existing accounts are not locked out.
+    // New signups set this to false and must verify via OTP before logging in.
+    isEmailVerified: {
+        type: Boolean,
+        default: true,
+    },
+    // OTP brute-force protection
+    failedOtpAttempts: {
+        type: Number,
+        default: 0,
+    },
+    otpLockedUntil: {
+        type: Date,
     },
     bookings: {
         type: [mongoose.Schema.ObjectId],

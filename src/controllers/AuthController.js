@@ -1,6 +1,7 @@
 /******all the required imports are in the same file***/
 const express = require('express');
 const UserModel = require('../models/UserModel');
+const AdminCounterModel = require('../models/AdminCounterModel');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const { decrypt } = require('../utils/encryptionUtil'); // needed for AES→bcrypt migration
@@ -49,18 +50,35 @@ const signupController = async (req, res) => {
         const hashedPassword = await bcrypt.hash(userObject.password, BCRYPT_ROUNDS);
 
         // Fix #16: do NOT store confirmPassword in the database
+        // isEmailVerified defaults to false for new signups — must verify via OTP
+        const otp = otpGenerator();
         const newUser = await UserModel.create({
             name,
             email,
             password: hashedPassword,
-            role: userObject.role || 'user',
+            role: 'user', // never allow caller to set role via signup
+            isEmailVerified: false,
+            token: otp,
+            otpExpiry: Date.now() + 1000 * 60 * 10, // 10 min
         });
 
         res.status(201).json({
-            message: 'user created successfully',
+            message: 'user created successfully — check your email for a verification OTP',
             user: { _id: newUser._id, name: newUser.name, email: newUser.email },
+            userId: newUser._id,
             status: 'success',
         });
+
+        // Send verification OTP in background
+        const verifyHtml = `<p>Hi ${name}, your JBE Commerce email verification OTP is: <strong>${otp}</strong>. It expires in 10 minutes.</p>`;
+        sendEmailHelper(
+            otp,
+            verifyHtml.replace('#{OTP}', otp).replace('#{USER_NAME}', name),
+            name,
+            email,
+            'Verify your JBE Commerce account',
+            `Hi ${name}, your verification OTP is ${otp}`
+        ).catch((err) => console.error('Verification email failed:', err.message));
     } catch (err) {
         res.status(500).json({
             message: err.message,
@@ -111,6 +129,16 @@ const loginController = async (req, res) => {
             return res
                 .status(404)
                 .json({ status: 'failure', message: 'email or password is incorrect' });
+        }
+
+        // Block login for unverified accounts (isEmailVerified is undefined for
+        // pre-existing users, which is treated as truthy via the schema default).
+        if (user.isEmailVerified === false) {
+            return res.status(403).json({
+                status: 'unverified',
+                message: 'Please verify your email before logging in.',
+                userId: user._id,
+            });
         }
 
         // Fix #4: JWT now has expiry
@@ -268,6 +296,206 @@ const isAuthorizedMiddleWare = function (allowedRoles) {
     };
 };
 
+// ── Verify Email ──────────────────────────────────────────────────────────────
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+
+const verifyEmailController = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        const { otp } = req.body;
+
+        const user = await UserModel.findById(userId);
+        if (!user) {
+            return res.status(404).json({ status: 'failure', message: 'User not found' });
+        }
+        if (user.isEmailVerified) {
+            return res.status(200).json({ status: 'success', message: 'Email already verified' });
+        }
+
+        // Check lockout
+        if (user.otpLockedUntil && Date.now() < user.otpLockedUntil.getTime()) {
+            const remaining = Math.ceil((user.otpLockedUntil.getTime() - Date.now()) / 60000);
+            return res.status(429).json({
+                status: 'failure',
+                message: `Too many failed attempts. Try again in ${remaining} minute${remaining !== 1 ? 's' : ''}.`,
+            });
+        }
+
+        if (!otp || user.token !== otp) {
+            user.failedOtpAttempts = (user.failedOtpAttempts || 0) + 1;
+            if (user.failedOtpAttempts >= OTP_MAX_ATTEMPTS) {
+                user.otpLockedUntil = new Date(Date.now() + OTP_LOCK_DURATION_MS);
+                user.token = undefined;
+                user.otpExpiry = undefined;
+            }
+            await user.save();
+            const attemptsLeft = OTP_MAX_ATTEMPTS - user.failedOtpAttempts;
+            return res.status(400).json({
+                status: 'failure',
+                message:
+                    user.failedOtpAttempts >= OTP_MAX_ATTEMPTS
+                        ? 'Too many failed attempts. Your OTP has been invalidated. Please request a new one after 15 minutes.'
+                        : `Invalid OTP. ${attemptsLeft > 0 ? `${attemptsLeft} attempt${attemptsLeft !== 1 ? 's' : ''} remaining.` : ''}`,
+            });
+        }
+
+        if (Date.now() >= user.otpExpiry) {
+            return res.status(400).json({
+                status: 'failure',
+                message: 'OTP has expired — please request a new OTP',
+            });
+        }
+
+        // Success — reset all OTP tracking fields
+        user.isEmailVerified = true;
+        user.token = undefined;
+        user.otpExpiry = undefined;
+        user.failedOtpAttempts = 0;
+        user.otpLockedUntil = undefined;
+        await user.save();
+
+        res.status(200).json({ status: 'success', message: 'Email verified — you can now log in' });
+    } catch (err) {
+        res.status(500).json({ status: 'failure', message: err.message });
+    }
+};
+
+// ── Resend Verification OTP ───────────────────────────────────────────────────
+const resendVerificationOtpController = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        const user = await UserModel.findById(userId);
+        if (!user) {
+            return res.status(404).json({ status: 'failure', message: 'User not found' });
+        }
+        if (user.isEmailVerified) {
+            return res.status(400).json({ status: 'failure', message: 'Email already verified' });
+        }
+
+        // Block resend while the account is locked out
+        if (user.otpLockedUntil && Date.now() < user.otpLockedUntil.getTime()) {
+            const remaining = Math.ceil((user.otpLockedUntil.getTime() - Date.now()) / 60000);
+            return res.status(429).json({
+                status: 'failure',
+                message: `Account is locked. Try again in ${remaining} minute${remaining !== 1 ? 's' : ''}.`,
+            });
+        }
+
+        const otp = otpGenerator();
+        // Reset lockout counters so the freshly issued OTP is usable
+        user.token = otp;
+        user.otpExpiry = Date.now() + 1000 * 60 * 10;
+        user.failedOtpAttempts = 0;
+        user.otpLockedUntil = undefined;
+        await user.save();
+
+        res.status(200).json({ status: 'success', message: 'New OTP sent to your email' });
+
+        const html = `<p>Hi ${user.name}, your new JBE Commerce verification OTP is: <strong>${otp}</strong>. It expires in 10 minutes.</p>`;
+        sendEmailHelper(
+            null,
+            html,
+            user.name,
+            user.email,
+            'JBE Commerce — new verification OTP',
+            `Your new verification OTP is ${otp}`
+        ).catch((err) => console.error('Resend OTP email failed:', err.message));
+    } catch (err) {
+        res.status(500).json({ status: 'failure', message: err.message });
+    }
+};
+
+// ── Update User Role (admin only) ─────────────────────────────────────────────
+//
+// Write-skew safety: we use an AdminCounterModel singleton document as a
+// single conflict point. Instead of countDocuments (which can produce write
+// skew under snapshot isolation), we use findOneAndUpdate with { count: {$gt:1} }
+// on that singleton. Two concurrent demotions will both try to decrement; only
+// one succeeds, so the "last admin" invariant is truly atomic.
+const updateUserRoleController = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        const { role } = req.body;
+        const allowedRoles = ['user', 'seller', 'admin'];
+        if (!role || !allowedRoles.includes(role)) {
+            return res.status(400).json({
+                status: 'failure',
+                message: `role must be one of: ${allowedRoles.join(', ')}`,
+            });
+        }
+
+        // Prevent self-demotion
+        if (req.userId && req.userId.toString() === userId && role !== 'admin') {
+            return res.status(400).json({
+                status: 'failure',
+                message: 'You cannot demote your own admin account.',
+            });
+        }
+
+        // Ensure the AdminCounter document exists (upsert on first call)
+        await AdminCounterModel.findOneAndUpdate(
+            { _id: 'admins' },
+            { $setOnInsert: { count: await UserModel.countDocuments({ role: 'admin' }) } },
+            { upsert: true }
+        );
+
+        const mongoose = require('mongoose');
+        let session;
+        let updatedUser;
+        try {
+            session = await mongoose.startSession();
+            await session.withTransaction(async () => {
+                const target = await UserModel.findById(userId).session(session);
+                if (!target) {
+                    const err = new Error('User not found');
+                    err.statusCode = 404;
+                    throw err;
+                }
+
+                const isDemotion = target.role === 'admin' && role !== 'admin';
+                const isPromotion = target.role !== 'admin' && role === 'admin';
+
+                if (isDemotion) {
+                    // Atomically decrement only if count > 1 — this is the single conflict point
+                    const counter = await AdminCounterModel.findOneAndUpdate(
+                        { _id: 'admins', count: { $gt: 1 } },
+                        { $inc: { count: -1 } },
+                        { session, new: true }
+                    );
+                    if (!counter) {
+                        const err = new Error(
+                            'Cannot remove the last admin. Promote another user first.'
+                        );
+                        err.statusCode = 400;
+                        throw err;
+                    }
+                } else if (isPromotion) {
+                    await AdminCounterModel.findOneAndUpdate(
+                        { _id: 'admins' },
+                        { $inc: { count: 1 } },
+                        { session }
+                    );
+                }
+
+                const result = await UserModel.findByIdAndUpdate(
+                    userId,
+                    { role },
+                    { new: true, runValidators: true, session }
+                ).select('name email role');
+                updatedUser = result;
+            });
+        } finally {
+            if (session) await session.endSession();
+        }
+
+        res.status(200).json({ status: 'success', data: updatedUser });
+    } catch (err) {
+        const status = err.statusCode || 500;
+        res.status(status).json({ status: 'failure', message: err.message });
+    }
+};
+
 // ── Logout ────────────────────────────────────────────────────────────────────
 const logoutController = function (req, res) {
     res.cookie('JWT', '', { maxAge: 0, httpOnly: true, path: '/', sameSite: 'none', secure: true });
@@ -279,6 +507,9 @@ module.exports = {
     loginController,
     forgetPasswordController,
     resetPasswordController,
+    verifyEmailController,
+    resendVerificationOtpController,
+    updateUserRoleController,
     protectRouteMiddleWare,
     isAdminMiddleWare,
     isAuthorizedMiddleWare,

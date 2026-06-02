@@ -7,7 +7,11 @@ const {
     deleteUserById,
 } = require('../controllers/UserController');
 // const { checkInput } = require("../controllers/middleWares");
-const { protectRouteMiddleWare, isAdminMiddleWare } = require('../controllers/AuthController');
+const {
+    protectRouteMiddleWare,
+    isAdminMiddleWare,
+    updateUserRoleController,
+} = require('../controllers/AuthController');
 /***********routes**************/
 /**********users*****/
 UserRouter.use(protectRouteMiddleWare);
@@ -18,5 +22,6 @@ UserRouter.get('/', isAdminMiddleWare, getAllUserHandler);
 UserRouter.post('/', isAdminMiddleWare, createuserHandler);
 UserRouter.get('/:userId', getUserById);
 UserRouter.delete('/:userId', isAdminMiddleWare, deleteUserById);
+UserRouter.patch('/:userId/role', isAdminMiddleWare, updateUserRoleController);
 
 module.exports = UserRouter;
