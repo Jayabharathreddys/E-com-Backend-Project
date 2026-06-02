@@ -251,6 +251,44 @@ npx jest --forceExit                  # force quit after done
 
 ---
 
+## Scaler Curriculum Coverage
+
+Cross-referenced against the `ec-1_Intro_to_nodeJS` lecture series.
+
+| Concept                                       | Lecture             | Status                                                              |
+| --------------------------------------------- | ------------------- | ------------------------------------------------------------------- |
+| Node.js runtime, V8 engine, npm               | Lec-1               | ✅ foundation of entire backend                                     |
+| `fs` module — file read                       | Lec-1               | ✅ reads `otp.html` + `orderConfirmation.html` templates            |
+| `path` module — `join`, `__dirname`           | Lec-1               | ✅ `path.join(__dirname, ...)` in `BookingRouter`, `AuthController` |
+| `http` module — raw server                    | Lec-1               | ✅ abstracted via Express                                           |
+| npm / `package.json` / semver                 | Lec-1               | ✅                                                                  |
+| Express.js setup + `app.listen`               | Lec-2               | ✅                                                                  |
+| CRUD via HTTP methods (GET/POST/PATCH/DELETE) | Lec-2               | ✅ all verbs used                                                   |
+| `req.params` / `req.query` / `req.body`       | Lec-2               | ✅                                                                  |
+| `res.status().json()` response format         | Lec-2               | ✅ `{ status, message, data }` shape                                |
+| nodemon dev tooling                           | Lec-2               | ✅                                                                  |
+| Custom middleware `(req, res, next)`          | Lec-3               | ✅ auth, body-check, XSS                                            |
+| `express.Router()` modularisation             | Lec-3               | ✅ 5 routers                                                        |
+| `app.use()` router mounting                   | Lec-3               | ✅                                                                  |
+| `dotenv` / environment variables              | Lec-3               | ✅                                                                  |
+| MongoDB / Mongoose connect                    | Lec-3               | ✅ Atlas cluster                                                    |
+| Mongoose Schema + Model                       | Lec-3               | ✅ 4 models                                                         |
+| Schema field types, `enum`, `required`        | Lec-3               | ✅                                                                  |
+| `{ timestamps: true }`                        | Lec-3               | ✅ `UserModel` + `BookingModel`                                     |
+| `Model.create()` / `find()` / `findById()`    | Lec-3               | ✅                                                                  |
+| `populate()` — document joins                 | Lec-3               | ✅ bookings → product + user                                        |
+| JWT authentication                            | Beyond lectures     | ✅ cookie + Bearer header                                           |
+| bcrypt password hashing                       | Beyond lectures     | ✅ 12 rounds + AES migration                                        |
+| Razorpay payment + HMAC verify                | Beyond lectures     | ✅                                                                  |
+| Email via SendGrid SMTP                       | Beyond lectures     | ✅                                                                  |
+| Rate limiting (`express-rate-limit`)          | Beyond lectures     | ✅ login + forgot-password                                          |
+| Security headers (`helmet`)                   | Beyond lectures     | ✅                                                                  |
+| XSS sanitisation global middleware            | Beyond lectures     | ✅                                                                  |
+| WebSocket real-time updates                   | Lec-1 (`ws` module) | ❌ planned v2.0                                                     |
+| API versioning `/v1/`                         | —                   | ❌ planned                                                          |
+
+---
+
 ## Changelog
 
 ### Security Fixes
