@@ -13,21 +13,21 @@ Express.js + MongoDB REST API powering the JBE Commerce e-commerce platform.
 
 ## Tech Stack
 
-| Layer            | Technology                                                 |
-| ---------------- | ---------------------------------------------------------- |
-| Runtime          | Node.js 18+                                                |
-| Framework        | Express.js                                                 |
-| Database         | MongoDB Atlas (Mongoose ODM)                               |
-| Authentication   | JWT (7-day expiry) — httpOnly cookie + Bearer token header |
-| Password hashing | **bcrypt** (12 rounds)                                     |
-| Email            | SendGrid via Nodemailer                                    |
-| Payments         | Razorpay (lazy init)                                       |
-| Rate limiting    | express-rate-limit                                         |
-| Security headers | helmet                                                     |
-| XSS protection   | xss (global middleware on all request bodies)              |
-| CORS             | Credentials-enabled, specific origin only                  |
-| Testing          | Jest + Supertest                                           |
-| Deployment       | Render (Web Service)                                       |
+| Layer            | Technology                                                  |
+| ---------------- | ----------------------------------------------------------- |
+| Runtime          | Node.js 18+                                                 |
+| Framework        | Express.js                                                  |
+| Database         | MongoDB Atlas (Mongoose ODM)                                |
+| Authentication   | JWT (7-day expiry) — httpOnly cookie + Bearer token header  |
+| Password hashing | **bcrypt** (12 rounds)                                      |
+| Email            | SendGrid HTTP API (axios — SMTP port 465 blocked on Render) |
+| Payments         | Razorpay (lazy init)                                        |
+| Rate limiting    | express-rate-limit                                          |
+| Security headers | helmet                                                      |
+| XSS protection   | xss (global middleware on all request bodies)               |
+| CORS             | Credentials-enabled, specific origin only                   |
+| Testing          | Jest + Supertest                                            |
+| Deployment       | Render (Web Service)                                        |
 
 ---
 
@@ -280,7 +280,7 @@ Cross-referenced against the `ec-1_Intro_to_nodeJS` lecture series.
 | JWT authentication                            | Beyond lectures     | ✅ cookie + Bearer header                                           |
 | bcrypt password hashing                       | Beyond lectures     | ✅ 12 rounds + AES migration                                        |
 | Razorpay payment + HMAC verify                | Beyond lectures     | ✅                                                                  |
-| Email via SendGrid SMTP                       | Beyond lectures     | ✅                                                                  |
+| Email via SendGrid HTTP API (axios)           | Beyond lectures     | ✅ REST API — avoids SMTP port 465 blocked on Render                |
 | Rate limiting (`express-rate-limit`)          | Beyond lectures     | ✅ login + forgot-password                                          |
 | Security headers (`helmet`)                   | Beyond lectures     | ✅                                                                  |
 | XSS sanitisation global middleware            | Beyond lectures     | ✅                                                                  |
