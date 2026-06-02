@@ -114,30 +114,43 @@ ReviewRouter.get('/', protectRouteMiddleWare, isAdminMiddleWare, async (req, res
 });
 
 ReviewRouter.delete('/:reviewId', protectRouteMiddleWare, isAdminMiddleWare, async (req, res) => {
+    const mongoose = require('mongoose');
+    const session = await mongoose.startSession();
     try {
-        const review = await ReviewModel.findByIdAndDelete(req.params.reviewId);
-        if (!review)
-            return res.status(404).json({ status: 'failure', message: 'Review not found' });
+        let deleted = false;
+        await session.withTransaction(async () => {
+            const review = await ReviewModel.findByIdAndDelete(req.params.reviewId, { session });
+            if (!review) return; // will be handled after transaction
 
-        // Keep ProductModel.reviews[] and averageRating consistent after deletion
-        const product = await ProductModel.findById(review.product);
-        if (product) {
-            product.reviews = product.reviews.filter(
-                (id) => id.toString() !== review._id.toString()
-            );
-            if (product.reviews.length === 0) {
-                product.averageRating = 0;
-            } else {
-                const remaining = await ReviewModel.find({ product: review.product });
-                const sum = remaining.reduce((acc, r) => acc + r.rating, 0);
-                product.averageRating = sum / remaining.length;
+            deleted = true;
+
+            // Keep ProductModel.reviews[] and averageRating consistent — atomic with the delete
+            const product = await ProductModel.findById(review.product).session(session);
+            if (product) {
+                product.reviews = product.reviews.filter(
+                    (id) => id.toString() !== review._id.toString()
+                );
+                if (product.reviews.length === 0) {
+                    product.averageRating = 0;
+                } else {
+                    const remaining = await ReviewModel.find({ product: review.product }, null, {
+                        session,
+                    });
+                    const sum = remaining.reduce((acc, r) => acc + r.rating, 0);
+                    product.averageRating = sum / remaining.length;
+                }
+                await product.save({ session });
             }
-            await product.save();
-        }
+        });
 
+        if (!deleted) {
+            return res.status(404).json({ status: 'failure', message: 'Review not found' });
+        }
         res.status(200).json({ status: 'success', message: 'Review deleted' });
     } catch (err) {
         res.status(500).json({ status: 'failure', message: err.message });
+    } finally {
+        session.endSession();
     }
 });
 

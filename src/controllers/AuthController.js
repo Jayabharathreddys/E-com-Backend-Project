@@ -372,9 +372,21 @@ const resendVerificationOtpController = async (req, res) => {
             return res.status(400).json({ status: 'failure', message: 'Email already verified' });
         }
 
+        // Block resend while the account is locked out
+        if (user.otpLockedUntil && Date.now() < user.otpLockedUntil.getTime()) {
+            const remaining = Math.ceil((user.otpLockedUntil.getTime() - Date.now()) / 60000);
+            return res.status(429).json({
+                status: 'failure',
+                message: `Account is locked. Try again in ${remaining} minute${remaining !== 1 ? 's' : ''}.`,
+            });
+        }
+
         const otp = otpGenerator();
+        // Reset lockout counters so the freshly issued OTP is usable
         user.token = otp;
         user.otpExpiry = Date.now() + 1000 * 60 * 10;
+        user.failedOtpAttempts = 0;
+        user.otpLockedUntil = undefined;
         await user.save();
 
         res.status(200).json({ status: 'success', message: 'New OTP sent to your email' });
@@ -414,30 +426,46 @@ const updateUserRoleController = async (req, res) => {
             });
         }
 
-        // Prevent removing the last admin
-        const target = await UserModel.findById(userId);
-        if (!target) {
-            return res.status(404).json({ status: 'failure', message: 'User not found' });
-        }
-        if (target.role === 'admin' && role !== 'admin') {
-            const adminCount = await UserModel.countDocuments({ role: 'admin' });
-            if (adminCount <= 1) {
-                return res.status(400).json({
-                    status: 'failure',
-                    message: 'Cannot remove the last admin. Promote another user first.',
-                });
-            }
+        // Prevent removing the last admin — enforced inside a transaction so two
+        // concurrent demotions cannot both pass the adminCount check before saving.
+        const mongoose = require('mongoose');
+        const session = await mongoose.startSession();
+        let updatedUser;
+        try {
+            await session.withTransaction(async () => {
+                const target = await UserModel.findById(userId).session(session);
+                if (!target) {
+                    const err = new Error('User not found');
+                    err.statusCode = 404;
+                    throw err;
+                }
+                if (target.role === 'admin' && role !== 'admin') {
+                    const adminCount = await UserModel.countDocuments({ role: 'admin' }).session(
+                        session
+                    );
+                    if (adminCount <= 1) {
+                        const err = new Error(
+                            'Cannot remove the last admin. Promote another user first.'
+                        );
+                        err.statusCode = 400;
+                        throw err;
+                    }
+                }
+                const result = await UserModel.findByIdAndUpdate(
+                    userId,
+                    { role },
+                    { new: true, runValidators: true, session }
+                ).select('name email role');
+                updatedUser = result;
+            });
+        } finally {
+            session.endSession();
         }
 
-        target.role = role;
-        await target.save();
-
-        res.status(200).json({
-            status: 'success',
-            data: { _id: target._id, name: target.name, email: target.email, role: target.role },
-        });
+        res.status(200).json({ status: 'success', data: updatedUser });
     } catch (err) {
-        res.status(500).json({ status: 'failure', message: err.message });
+        const status = err.statusCode || 500;
+        res.status(status).json({ status: 'failure', message: err.message });
     }
 };
 
