@@ -1,6 +1,7 @@
 /******all the required imports are in the same file***/
 const express = require('express');
 const UserModel = require('../models/UserModel');
+const AdminCounterModel = require('../models/AdminCounterModel');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const { decrypt } = require('../utils/encryptionUtil'); // needed for AES→bcrypt migration
@@ -406,6 +407,12 @@ const resendVerificationOtpController = async (req, res) => {
 };
 
 // ── Update User Role (admin only) ─────────────────────────────────────────────
+//
+// Write-skew safety: we use an AdminCounterModel singleton document as a
+// single conflict point. Instead of countDocuments (which can produce write
+// skew under snapshot isolation), we use findOneAndUpdate with { count: {$gt:1} }
+// on that singleton. Two concurrent demotions will both try to decrement; only
+// one succeeds, so the "last admin" invariant is truly atomic.
 const updateUserRoleController = async (req, res) => {
     try {
         const { userId } = req.params;
@@ -426,12 +433,18 @@ const updateUserRoleController = async (req, res) => {
             });
         }
 
-        // Prevent removing the last admin — enforced inside a transaction so two
-        // concurrent demotions cannot both pass the adminCount check before saving.
+        // Ensure the AdminCounter document exists (upsert on first call)
+        await AdminCounterModel.findOneAndUpdate(
+            { _id: 'admins' },
+            { $setOnInsert: { count: await UserModel.countDocuments({ role: 'admin' }) } },
+            { upsert: true }
+        );
+
         const mongoose = require('mongoose');
-        const session = await mongoose.startSession();
+        let session;
         let updatedUser;
         try {
+            session = await mongoose.startSession();
             await session.withTransaction(async () => {
                 const target = await UserModel.findById(userId).session(session);
                 if (!target) {
@@ -439,18 +452,32 @@ const updateUserRoleController = async (req, res) => {
                     err.statusCode = 404;
                     throw err;
                 }
-                if (target.role === 'admin' && role !== 'admin') {
-                    const adminCount = await UserModel.countDocuments({ role: 'admin' }).session(
-                        session
+
+                const isDemotion = target.role === 'admin' && role !== 'admin';
+                const isPromotion = target.role !== 'admin' && role === 'admin';
+
+                if (isDemotion) {
+                    // Atomically decrement only if count > 1 — this is the single conflict point
+                    const counter = await AdminCounterModel.findOneAndUpdate(
+                        { _id: 'admins', count: { $gt: 1 } },
+                        { $inc: { count: -1 } },
+                        { session, new: true }
                     );
-                    if (adminCount <= 1) {
+                    if (!counter) {
                         const err = new Error(
                             'Cannot remove the last admin. Promote another user first.'
                         );
                         err.statusCode = 400;
                         throw err;
                     }
+                } else if (isPromotion) {
+                    await AdminCounterModel.findOneAndUpdate(
+                        { _id: 'admins' },
+                        { $inc: { count: 1 } },
+                        { session }
+                    );
                 }
+
                 const result = await UserModel.findByIdAndUpdate(
                     userId,
                     { role },
@@ -459,7 +486,7 @@ const updateUserRoleController = async (req, res) => {
                 updatedUser = result;
             });
         } finally {
-            session.endSession();
+            if (session) await session.endSession();
         }
 
         res.status(200).json({ status: 'success', data: updatedUser });
