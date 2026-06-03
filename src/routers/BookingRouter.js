@@ -75,6 +75,79 @@ const initialBookingController = async (req, res) => {
     }
 };
 
+/* ── POST /api/booking/checkout ───────────────────────────────────────────── */
+// Creates all booking records and ONE combined Razorpay order so the payment
+// modal shows the correct total instead of only the first item's price.
+const checkoutController = async (req, res) => {
+    const userId = req.userId;
+    const { items } = req.body; // [{ productId, priceAtThatTime, quantity }]
+
+    if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ status: 'failure', message: 'items array is required' });
+    }
+    for (const item of items) {
+        if (
+            !item.productId ||
+            !item.priceAtThatTime ||
+            isNaN(item.priceAtThatTime) ||
+            item.priceAtThatTime <= 0
+        ) {
+            return res.status(400).json({
+                status: 'failure',
+                message: 'Each item must have productId and a valid priceAtThatTime > 0',
+            });
+        }
+    }
+
+    try {
+        // 1. Create all booking records
+        const bookings = await Promise.all(
+            items.map((item) =>
+                BookingModel.create({
+                    user: userId,
+                    product: item.productId,
+                    priceAtThatTime: item.priceAtThatTime,
+                    quantity: item.quantity || 1,
+                    status: 'pending',
+                })
+            )
+        );
+
+        // 2. Push all booking IDs to the user in one update
+        await UserModel.findByIdAndUpdate(userId, {
+            $push: { bookings: { $each: bookings.map((b) => b._id) } },
+        });
+
+        // 3. Create ONE Razorpay order for the combined amount
+        const combinedPaise = items.reduce(
+            (sum, item) => sum + Math.round(item.priceAtThatTime * (item.quantity || 1) * 100),
+            0
+        );
+        const orderObject = await getRazorpayInstance().orders.create({
+            amount: combinedPaise,
+            currency: 'INR',
+            receipt: crypto.randomUUID(),
+            payment_capture: 1,
+        });
+
+        // 4. Link every booking to this single Razorpay order ID
+        await BookingModel.updateMany(
+            { _id: { $in: bookings.map((b) => b._id) } },
+            { $set: { payment_order_id: orderObject.id } }
+        );
+
+        res.status(200).json({
+            status: 'success',
+            id: orderObject.id,
+            currency: orderObject.currency,
+            amount: orderObject.amount, // paise — matches what Razorpay will charge
+            bookingIds: bookings.map((b) => b._id),
+        });
+    } catch (err) {
+        res.status(500).json({ status: 'failure', message: err.message });
+    }
+};
+
 /* ── GET /api/booking ─────────────────────────────────────────────────────── */
 const getAllBookings = async (req, res) => {
     try {
@@ -199,6 +272,7 @@ const getMyOrdersController = async (req, res) => {
 };
 
 // Static routes must come before /:productId to avoid route conflicts
+BookingRouter.post('/checkout', protectRouteMiddleWare, checkoutController);
 BookingRouter.post('/verify', protectRouteMiddleWare, verifyPaymentController);
 BookingRouter.get('/my-orders', protectRouteMiddleWare, getMyOrdersController);
 BookingRouter.get('/detail/:bookingId', protectRouteMiddleWare, getBookingDetailController);
