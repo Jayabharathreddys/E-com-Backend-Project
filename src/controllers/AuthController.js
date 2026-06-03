@@ -158,7 +158,7 @@ const loginController = async (req, res) => {
             status: 'success',
             message: 'user logged In',
             token: token,
-            user: { name: user.name, email: user.email, id: user._id },
+            user: { name: user.name, email: user.email, id: user._id, role: user.role },
         });
     } catch (err) {
         console.error(err);
