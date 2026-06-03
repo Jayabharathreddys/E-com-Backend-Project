@@ -24,6 +24,11 @@ mongoose
 
 const app = express();
 
+// Trust Render's (and other reverse-proxy) X-Forwarded-For header so that
+// express-rate-limit can identify real client IPs correctly.
+// '1' means trust the first proxy hop only.
+app.set('trust proxy', 1);
+
 // ── Security middleware ───────────────────────────────────────────────────────
 
 // Fix #18: helmet sets secure HTTP response headers
