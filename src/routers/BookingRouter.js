@@ -10,6 +10,14 @@ const sendEmailHelper = require('../utils/dynamicMailSender');
 const fs = require('fs');
 const path = require('path');
 
+/** Escape HTML entities to prevent injection in email templates. */
+const escapeHtml = (str) =>
+    String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
 const getRazorpayInstance = () =>
     new Razorpay({
         key_id: process.env.RAZORPAY_KEY_ID,
@@ -224,7 +232,7 @@ const verifyPaymentController = async (req, res) => {
                     // Build one <tr> per item for the items table in the email
                     const itemsRows = bookings
                         .map((b) => {
-                            const name = b.product?.name || 'Product';
+                            const name = escapeHtml(b.product?.name || 'Product');
                             const qty = b.quantity || 1;
                             const lineTotal = ((b.priceAtThatTime || 0) * qty).toFixed(2);
                             return `<tr>
