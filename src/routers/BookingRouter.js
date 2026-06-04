@@ -207,18 +207,42 @@ const verifyPaymentController = async (req, res) => {
         res.status(200).json({ status: 'success', message: 'Payment verified successfully' });
 
         // Send confirmation email in background (fire-and-forget)
+        // Fetch ALL bookings so the email shows every item and the correct total.
         if (ids.length > 0) {
-            BookingModel.findById(ids[0])
-                .then(async (booking) => {
-                    const user = await UserModel.findById(req.userId);
-                    if (!user || !user.email || !booking) return;
-                    const amountRs = (booking.priceAtThatTime * (booking.quantity || 1)).toFixed(2);
+            Promise.all([
+                BookingModel.find({ _id: { $in: ids } }).populate('product', 'name'),
+                UserModel.findById(req.userId),
+            ])
+                .then(([bookings, user]) => {
+                    if (!user || !user.email || !bookings.length) return;
+
+                    // Sum across all items for the grand total
+                    const totalRs = bookings
+                        .reduce((sum, b) => sum + (b.priceAtThatTime || 0) * (b.quantity || 1), 0)
+                        .toFixed(2);
+
+                    // Build one <tr> per item for the items table in the email
+                    const itemsRows = bookings
+                        .map((b) => {
+                            const name = b.product?.name || 'Product';
+                            const qty = b.quantity || 1;
+                            const lineTotal = ((b.priceAtThatTime || 0) * qty).toFixed(2);
+                            return `<tr>
+                              <td style="padding:9px 12px;border-bottom:1px solid #eee;">${name}</td>
+                              <td style="padding:9px 12px;text-align:center;border-bottom:1px solid #eee;">${qty}</td>
+                              <td style="padding:9px 12px;text-align:right;border-bottom:1px solid #eee;">Rs. ${lineTotal}</td>
+                            </tr>`;
+                        })
+                        .join('');
+
                     const html = orderHtmlTemplate
                         .replace('#{USER_NAME}', user.name || 'Customer')
-                        .replace('#{AMOUNT}', amountRs)
+                        .replace('#{AMOUNT}', totalRs)
                         .replace('#{ORDER_ID}', razorpay_order_id)
-                        .replace('#{PAYMENT_ID}', razorpay_payment_id);
-                    const text = `Hi ${user.name}, your payment of Rs. ${amountRs} is confirmed. Order: ${razorpay_order_id}`;
+                        .replace('#{PAYMENT_ID}', razorpay_payment_id)
+                        .replace('#{ITEMS_ROWS}', itemsRows);
+
+                    const text = `Hi ${user.name}, your payment of Rs. ${totalRs} is confirmed. Order: ${razorpay_order_id}`;
                     return sendEmailHelper(
                         null,
                         html,
@@ -253,6 +277,23 @@ const getBookingDetailController = async (req, res) => {
     }
 };
 
+/* ── GET /api/booking/by-payment-order/:paymentOrderId ───────────────────── */
+// Returns all bookings that share a Razorpay payment_order_id for the
+// authenticated user. Used by the frontend to build a full receipt that
+// includes every item purchased in a single checkout session.
+const getBookingsByPaymentOrderController = async (req, res) => {
+    try {
+        const bookings = await BookingModel.find({
+            payment_order_id: req.params.paymentOrderId,
+            user: req.userId,
+        }).populate('product', 'name price productImages categories');
+
+        res.status(200).json({ status: 'success', data: bookings });
+    } catch (err) {
+        res.status(500).json({ status: 'failure', message: err.message });
+    }
+};
+
 /* ── GET /api/booking/my-orders ───────────────────────────────────────────── */
 // Returns all bookings for the currently authenticated user, newest first.
 // Supports optional ?status= filter (confirmed|pending|failed).
@@ -275,6 +316,11 @@ const getMyOrdersController = async (req, res) => {
 BookingRouter.post('/checkout', protectRouteMiddleWare, checkoutController);
 BookingRouter.post('/verify', protectRouteMiddleWare, verifyPaymentController);
 BookingRouter.get('/my-orders', protectRouteMiddleWare, getMyOrdersController);
+BookingRouter.get(
+    '/by-payment-order/:paymentOrderId',
+    protectRouteMiddleWare,
+    getBookingsByPaymentOrderController
+);
 BookingRouter.get('/detail/:bookingId', protectRouteMiddleWare, getBookingDetailController);
 BookingRouter.post('/:productId', protectRouteMiddleWare, initialBookingController);
 // Fix #5: GET /api/booking is admin-only
