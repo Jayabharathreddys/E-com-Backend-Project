@@ -24,10 +24,27 @@
       <p>Hi <strong>#{USER_NAME}</strong>,</p>
       <p>Thank you for shopping with <strong>JBE Commerce</strong>! Your payment has been successfully received.</p>
       <div class="order-box">
-        <p><strong>Amount Paid:</strong> <span class="amount">Rs. #{AMOUNT}</span></p>
         <p><strong>Order ID:</strong> #{ORDER_ID}</p>
         <p><strong>Payment ID:</strong> #{PAYMENT_ID}</p>
       </div>
+      <table style="width:100%;border-collapse:collapse;margin:20px 0;font-size:14px;">
+        <thead>
+          <tr style="background:#3d5a99;color:#fff;">
+            <th style="padding:10px 12px;text-align:left;">Item</th>
+            <th style="padding:10px 12px;text-align:center;">Qty</th>
+            <th style="padding:10px 12px;text-align:right;">Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          #{ITEMS_ROWS}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2" style="padding:12px;text-align:right;font-weight:bold;font-size:15px;">Grand Total:</td>
+            <td style="padding:12px;text-align:right;font-weight:bold;font-size:18px;color:#3d5a99;">Rs. #{AMOUNT}</td>
+          </tr>
+        </tfoot>
+      </table>
       <p>Your order is being processed and will be shipped shortly. You will receive a shipping confirmation email once dispatched.</p>
       <p>If you have any questions, reply to this email or contact our support team.</p>
       <p>Happy Shopping! 🛍️</p>
